@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { shuffledSteps } from "@/lib/question-rules";
-import { QUESTION_FORMATS, type LessonPayload, type QuestionFormat, type QuestionPayload } from "@/lib/types";
+import { QUESTION_FORMATS, type LessonPayload, type MasteryState, type QuestionFormat, type QuestionPayload } from "@/lib/types";
 
 /** What the client may see: never the answer key. */
 export const ScreenSpecSchema = z.discriminatedUnion("kind", [
@@ -61,6 +61,15 @@ export type Level = "beginner" | "certified" | "expert";
 export function levelFor(masteredCount: number, totalForRole: number): Level {
   if (masteredCount === 0) return "beginner";
   return masteredCount >= totalForRole && totalForRole >= 2 ? "expert" : "certified";
+}
+
+/**
+ * The learner's badges: one per procedure whose mastery row is "mastered" (the row is the saved
+ * badge). A procedure that needs a refresher has none until the revised exam is passed. /learn uses
+ * this one list for both the badge count and the per-procedure markers, so they always agree.
+ */
+export function badgesFor<T extends { state: MasteryState }>(progress: readonly T[]): T[] {
+  return progress.filter((p) => p.state === "mastered");
 }
 
 export type AttemptLite = { itemId: string; correct: boolean; at: number };

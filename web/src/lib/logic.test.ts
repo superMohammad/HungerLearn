@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, levelFor, nextStep, type ScreenSpec } from "./compose";
+import { badgesFor, composeQuestion, levelFor, nextStep, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { DICTIONARIES } from "./i18n";
@@ -138,6 +138,18 @@ test("levels: beginner → certified → expert", () => {
   assert.equal(levelFor(0, 3), "beginner");
   assert.equal(levelFor(1, 3), "certified");
   assert.equal(levelFor(3, 3), "expert");
+});
+
+test("badgesFor: one badge per mastered procedure, none while in training or needing a refresher", () => {
+  const progress = [
+    { procedureKey: "a", state: "mastered" as const },
+    { procedureKey: "b", state: "needs_refresh" as const },
+    { procedureKey: "c", state: "in_progress" as const },
+    { procedureKey: "d", state: "not_started" as const },
+    { procedureKey: "e", state: "mastered" as const },
+  ];
+  assert.deepEqual(badgesFor(progress).map((p) => p.procedureKey), ["a", "e"]);
+  assert.deepEqual(badgesFor([]), []);
 });
 
 test("checkReadonlySql allows one SELECT on readiness_v only", () => {

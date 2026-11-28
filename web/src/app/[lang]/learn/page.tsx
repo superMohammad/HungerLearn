@@ -2,8 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
-import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
-import { levelFor } from "@/lib/compose";
+import { BadgeIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { badgesFor, levelFor } from "@/lib/compose";
 import { branchName } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import { learnerProgress, listNotifications } from "@/lib/learning";
@@ -14,8 +14,9 @@ async function LearnerHome() {
   const learnerId = await ensureLearner();
   const [learner, t] = await Promise.all([getLearner(learnerId), getDict()]);
   const [progress, notifications] = await Promise.all([learnerProgress(learner), listNotifications(learnerId)]);
-  const mastered = progress.filter((p) => p.state === "mastered");
-  const level = levelFor(mastered.length, progress.length);
+  // One list for the count and the markers: a badge is a procedure whose mastery row is "mastered".
+  const badges = badgesFor(progress);
+  const level = levelFor(badges.length, progress.length);
 
   return (
     <>
@@ -30,7 +31,7 @@ async function LearnerHome() {
         </div>
         <div className="rounded-3xl border border-line bg-surface p-5">
           <p className="text-sm text-ink-soft">{t.learn.badges}</p>
-          <p className="num mt-1 text-3xl font-medium" dir="ltr">{mastered.length}<span className="text-base text-ink-soft">/{progress.length}</span></p>
+          <p className="num mt-1 text-3xl font-medium" dir="ltr" data-testid="badge-count">{badges.length}<span className="text-base text-ink-soft">/{progress.length}</span></p>
         </div>
       </section>
 
@@ -55,10 +56,14 @@ async function LearnerHome() {
                 <span className="block text-lg font-bold">{p.title}</span>
                 <span className="text-sm text-ink-soft">{p.documentTitle}</span>
               </span>
-              <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>
-                {p.state === "mastered" ? <CheckIcon /> : p.state === "needs_refresh" ? <WarnIcon /> : null}
-                {t.labels.mastery[p.state]}
-              </Pill>
+              {badges.includes(p) ? (
+                <span data-testid="badge-earned"><Pill tone="brand"><BadgeIcon />{t.learn.badgeEarned}</Pill></span>
+              ) : (
+                <Pill tone={p.state === "needs_refresh" ? "warn" : "neutral"}>
+                  {p.state === "needs_refresh" ? <WarnIcon /> : null}
+                  {t.labels.mastery[p.state]}
+                </Pill>
+              )}
             </Link>
           </li>
         ))}

@@ -11,16 +11,29 @@ export function initialItemState(packageStatus: PackageStatus, itemFlags: string
 }
 
 /**
- * Whether an item with these flags may be approved and published. Today a trainer may approve an item
- * despite its flags (the approval note records them), so this returns true. The deterministic
- * publication gates change this one function, and the generation eval follows automatically.
+ * Flags that refuse publication: a failed deterministic check (quote, number, shape), an unsupported
+ * judge verdict, or a model request for a human. Style and video flags stay advisory. A reviewer can
+ * still approve a blocked item through approveItemWithOverride, which records the reason.
  */
+export const BLOCKING_FLAGS: readonly string[] = [
+  "quote_not_found",
+  "quote_too_short",
+  "unknown_clause_ref",
+  "judge_unsupported",
+  "number_not_in_source",
+  "needs_exactly_one_correct_option",
+  "checklist_needs_required_items",
+  "order_steps_needs_two_steps",
+  "timed_decision_needs_time_limit",
+  "needs_human",
+];
+
+/** Whether an item with these flags may be approved and published: false when any flag is blocking. */
 export function canPublishWithFlags(flags: readonly string[]): boolean {
-  void flags;
-  return true;
+  return !flags.some((flag) => BLOCKING_FLAGS.includes(flag));
 }
 
-/** The items that the rule does not let a trainer approve and publish (none today). */
+/** The items that the rule does not let a trainer approve and publish. */
 export function blockedFromPublishing<T extends { flags: readonly string[] }>(
   items: readonly T[],
   rule: (flags: readonly string[]) => boolean = canPublishWithFlags,

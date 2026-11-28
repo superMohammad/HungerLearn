@@ -47,32 +47,41 @@ export async function recordQueued(documentId: string, versionId: string): Promi
 
 // ---------------------------------------------------------------- stage 2: one package per procedure
 
-/** Generates, verifies, and stores the training package of one procedure, then queues its video. */
+/**
+ * Generates, verifies, and stores the training package of one procedure. The package, its items and their
+ * events are written in one transaction, so a failure halfway leaves no partial package; the lesson videos
+ * are queued only after it commits.
+ */
 export async function generatePackageFor(procedureId: string, reviewerFeedback: string): Promise<void> {
   const procedure = await getProcedure(procedureId);
   const doc = await getDocument(procedure.documentId);
   const clauses = await listClauses(doc.documentId, procedure.versionId);
   const pkg = await buildPackage(doc, procedure, clauses, reviewerFeedback);
-  const [row] = await sql()<{ id: string }[]>`
-    INSERT INTO training_packages (procedure_id, document_id, version_id, procedure_key, role, language, status, skip_reason,
-                                   flags, resource_requests, ideas)
-    VALUES (${procedure.id}, ${doc.documentId}, ${procedure.versionId}, ${procedure.procedureKey}, ${doc.role}, ${doc.language},
-            ${pkg.status}, ${pkg.skipReason}, ${sql().json(pkg.flags)}, ${sql().json(pkg.resourceRequests)}, ${sql().json(pkg.ideas)})
-    RETURNING id`;
-  for (const item of pkg.items) {
-    const { flags, status } = initialItemState(pkg.status, item.flags);
-    const [inserted] = await sql()<{ id: string }[]>`
-      INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote,
-                                  payload, status, flags, judge_reason)
-      VALUES (${row.id}, ${doc.documentId}, ${procedure.versionId}, ${procedure.procedureKey}, ${doc.role}, ${item.kind},
-              ${item.ordinal}, ${item.stableId}, ${item.quote}, ${sql().json(item.payload)}, ${status}, ${sql().json(flags)},
-              ${item.judgeReason})
+  const lessons = await sql().begin(async (tx) => {
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO training_packages (procedure_id, document_id, version_id, procedure_key, role, language, status, skip_reason,
+                                     flags, resource_requests, ideas)
+      VALUES (${procedure.id}, ${doc.documentId}, ${procedure.versionId}, ${procedure.procedureKey}, ${doc.role}, ${doc.language},
+              ${pkg.status}, ${pkg.skipReason}, ${tx.json(pkg.flags)}, ${tx.json(pkg.resourceRequests)}, ${tx.json(pkg.ideas)})
       RETURNING id`;
-    await sql()`
-      INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
-      VALUES (${inserted.id}, 'ai:generator', 'generated', NULL, ${status}, ${procedure.versionId}, ${flags.join(",")})`;
-    if (item.kind === "lesson") await queueLessonVideo(inserted.id, doc, item.payload as LessonPayload);
-  }
+    const queued: { id: string; payload: LessonPayload }[] = [];
+    for (const item of pkg.items) {
+      const { flags, status } = initialItemState(pkg.status, item.flags);
+      const [inserted] = await tx<{ id: string }[]>`
+        INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote,
+                                    payload, status, flags, judge_reason)
+        VALUES (${row.id}, ${doc.documentId}, ${procedure.versionId}, ${procedure.procedureKey}, ${doc.role}, ${item.kind},
+                ${item.ordinal}, ${item.stableId}, ${item.quote}, ${tx.json(item.payload)}, ${status}, ${tx.json(flags)},
+                ${item.judgeReason})
+        RETURNING id`;
+      await tx`
+        INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
+        VALUES (${inserted.id}, 'ai:generator', 'generated', NULL, ${status}, ${procedure.versionId}, ${flags.join(",")})`;
+      if (item.kind === "lesson") queued.push({ id: inserted.id, payload: item.payload as LessonPayload });
+    }
+    return queued;
+  });
+  for (const lesson of lessons) await queueLessonVideo(lesson.id, doc, lesson.payload);
 }
 
 /** Background wrapper used by the admin's per-procedure "generate" button. */

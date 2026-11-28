@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 import { listClauses } from "@/lib/docproc";
 import { verifyEditedQuestion } from "@/lib/generation";
 import { generatePackageFor } from "@/lib/pipeline";
-import { blockedFromPublishing, canPublishWithFlags } from "@/lib/publication-rules";
+import { canPublishWithFlags } from "@/lib/publication-rules";
 import { getDocument, getItem, getPackage, listPackageItems } from "@/lib/repo";
 import type { ItemEventAction, ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
 import type { ReviewErrorKey } from "@/lib/user-messages";
@@ -12,6 +12,10 @@ const REVIEWABLE: ItemStatus[] = ["draft", "verified", "approved"];
 
 /** Expected review failures return a dictionary key; only unexpected errors (DB, unknown ids) throw. */
 export type ReviewOutcome = { ok: true } | { ok: false; key: ReviewErrorKey };
+/** Approving a package approves its publishable items and reports how many blocked items it skipped. */
+export type PackageReviewOutcome = { ok: true; approved: number; skipped: number } | { ok: false; key: ReviewErrorKey };
+
+const MIN_OVERRIDE_REASON = 10;
 
 async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: ItemEventAction, note: string): Promise<void> {
   await sql()`UPDATE training_items SET status = ${to}, updated_at = now() WHERE id = ${item.id}`;
@@ -28,16 +32,27 @@ export async function approveItem(itemId: string, actor: string): Promise<Review
   return { ok: true };
 }
 
-/** Approves every reviewable item of a package (the reviewer has seen the whole package). */
-export async function approvePackage(packageId: string, actor: string): Promise<ReviewOutcome> {
+/**
+ * Approves a blocked item with a recorded reason (at least 10 characters). The reason and the item's flags
+ * are stored on the approve_override event, so the audit log shows why a trainer published despite the gate.
+ */
+export async function approveItemWithOverride(itemId: string, actor: string, reason: string): Promise<ReviewOutcome> {
+  const trimmed = reason.trim();
+  if (trimmed.length < MIN_OVERRIDE_REASON) return { ok: false, key: "overrideReason" };
+  const item = await getItem(itemId);
+  if (!REVIEWABLE.includes(item.status)) return { ok: false, key: "status" };
+  await transition(item, "approved", actor, "approve_override", `${trimmed} | flags: ${item.flags.join(",")}`);
+  return { ok: true };
+}
+
+/** Approves the publishable items of a package and skips the blocked ones, reporting how many it skipped. */
+export async function approvePackage(packageId: string, actor: string): Promise<PackageReviewOutcome> {
   const reviewable = (await listPackageItems(packageId)).filter((item) => item.status === "draft" || item.status === "verified");
-  // Refuse the whole package, before approving anything, rather than skipping blocked items silently.
-  const blocked = blockedFromPublishing(reviewable);
-  if (blocked.length > 0) return { ok: false, key: "flags" };
-  for (const item of reviewable) {
+  const publishable = reviewable.filter((item) => canPublishWithFlags(item.flags));
+  for (const item of publishable) {
     await transition(item, "approved", actor, "approve_package", item.flags.length > 0 ? `approved despite flags: ${item.flags.join(",")}` : "");
   }
-  return { ok: true };
+  return { ok: true, approved: publishable.length, skipped: reviewable.length - publishable.length };
 }
 
 /** Reject sends the package back to Stage 2: its items are rejected and a new package is generated with the reason. */

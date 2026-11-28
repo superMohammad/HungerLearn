@@ -6,7 +6,7 @@ import { generateStructured } from "@/lib/ai";
 import { serverEnv } from "@/lib/env";
 import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
-import { quoteInClause } from "@/lib/text";
+import { numbersNotInSource, quoteInClause, quoteTooShort } from "@/lib/text";
 import type {
   Clause,
   HlDocument,
@@ -239,11 +239,22 @@ export type ResolvedItem = {
   judgeReason: string;
 };
 
+/** Everything a question shows the learner or reviewer, joined for the deterministic number check. */
+function questionVisibleText(payload: QuestionPayload): string {
+  return [payload.scene ?? "", payload.prompt, ...payload.options.map((o) => o.text), ...payload.correct_order, payload.feedback].join("\n");
+}
+
+/** The quote flags: too short is distinct from not found; both refuse publication. */
+function quoteFlags(quote: string, clauseQuote: string): string[] {
+  if (quoteTooShort(quote)) return ["quote_too_short"];
+  return quoteInClause(quote, clauseQuote) ? [] : ["quote_not_found"];
+}
+
 function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { payload: QuestionPayload; flags: string[]; clause: Clause | undefined } {
   const clause = refs.get(q.clause_id);
   const flags: string[] = [];
   if (clause === undefined) flags.push("unknown_clause_ref");
-  else if (!quoteInClause(q.quote, clause.quote)) flags.push("quote_not_found");
+  else flags.push(...quoteFlags(q.quote, clause.quote));
   const payload: QuestionPayload = {
     format: q.format,
     prompt: q.prompt,
@@ -254,6 +265,7 @@ function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { 
     feedback: q.feedback,
     confidence_tap: true,
   };
+  if (clause !== undefined && numbersNotInSource(questionVisibleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   return { payload, flags: [...new Set([...flags, ...checkQuestionShape(payload)])], clause };
 }
 
@@ -270,7 +282,7 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
       flags.add("unknown_clause_ref");
       return "unknown";
     }
-    if (!quoteInClause(quote, clause.quote)) flags.add("quote_not_found");
+    quoteFlags(quote, clause.quote).forEach((flag) => flags.add(flag));
     return clause.stableId;
   };
   const clipOf = (source: string): string | null => {
@@ -298,6 +310,13 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
   if (shots.some((s) => wordCount(s.on_screen_text) > 8)) flags.add("on_screen_text_too_long");
   if (shots.length > 0 && (shots.length < 2 || shots.length > 4)) flags.add("video_shot_count");
   if (shots.length === 0) flags.add("no_video");
+  // The lesson's numbers must appear in the clauses it cites (key points and shots); unknown refs are already flagged.
+  const citedIds = new Set([...keyPoints.map((k) => k.stable_id), ...shots.map((s) => s.stable_id)].filter((id) => id !== "unknown"));
+  const citedClauses = clauses.filter((c) => citedIds.has(c.stableId));
+  if (citedClauses.length > 0) {
+    const lessonText = [out.lesson.title, ...keyPoints.map((k) => k.text), ...shots.map((s) => s.on_screen_text), ...shots.map((s) => s.narration ?? "")].join("\n");
+    if (numbersNotInSource(lessonText, citedClauses.map((c) => c.quote).join("\n")).length > 0) flags.add("number_not_in_source");
+  }
   const verdict = await judge(
     doc,
     versionId,
@@ -372,8 +391,8 @@ export async function buildPackage(doc: HlDocument, procedure: Procedure, clause
 
 /** Re-runs the gate on a human-edited question: quote check, shape rules, and the judge. */
 export async function verifyEditedQuestion(doc: HlDocument, versionId: string, payload: QuestionPayload, quote: string, clause: Clause): Promise<{ flags: string[]; judgeReason: string }> {
-  const flags = [...checkQuestionShape(payload)];
-  if (!quoteInClause(quote, clause.quote)) flags.push("quote_not_found");
+  const flags = [...checkQuestionShape(payload), ...quoteFlags(quote, clause.quote)];
+  if (numbersNotInSource(questionVisibleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
   const verdict = await judge(
     doc,

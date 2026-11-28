@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { goldClauses, loadDevOriginals, scoreProcedure, summarize, type ProcedureOutcome } from "./generation-eval";
+import { canPublishWithFlags } from "./publication-rules";
 import { groupBySection } from "./procedures";
 import type { Clause, LessonPayload, QuestionPayload } from "./types";
 
@@ -96,11 +97,21 @@ test("a verified item that fails the exact check is a silent failure", () => {
 
 test("a flagged draft counts as publishable with a failed check exactly when the app's rule lets it publish", () => {
   const flagged = outcome([question("ثلاثين دقيقة", ["quote_not_found"])]);
-  const today = summarize([scoreProcedure(flagged, PUBLISH_ALL)]);
-  assert.equal(today.publishable_with_failed_check, 1);
-  assert.equal(today.silent_failures, 0, "a flagged item is visible to the trainer, so it is not silent");
-  const gated = summarize([scoreProcedure(flagged, (flags) => flags.length === 0)]);
-  assert.equal(gated.publishable_with_failed_check, 0);
+  const permissive = summarize([scoreProcedure(flagged, PUBLISH_ALL)]);
+  assert.equal(permissive.publishable_with_failed_check, 1);
+  assert.equal(permissive.silent_failures, 0, "a flagged item is visible to the trainer, so it is not silent");
+  const gated = summarize([scoreProcedure(flagged, canPublishWithFlags)]);
+  assert.equal(gated.publishable_with_failed_check, 0, "quote_not_found is a blocking flag under the app's rule");
+});
+
+test("the deterministic number and quote-length flags are counted and block publication under the app's rule", () => {
+  const items = outcome([
+    question("أرسل بلاغ «تأخر الاستلام»", ["number_not_in_source"]),
+    question("أرسل بلاغ «تأخر الاستلام»", ["quote_too_short"]),
+  ]);
+  const s = summarize([scoreProcedure(items, canPublishWithFlags)]);
+  assert.deepEqual(s.failed_check_counts, { number_not_in_source: 1, quote_too_short: 1 });
+  assert.equal(s.publishable_with_failed_check, 0);
 });
 
 test("a clean item that passes every check is neither a failure nor counted as publishable-with-failure", () => {

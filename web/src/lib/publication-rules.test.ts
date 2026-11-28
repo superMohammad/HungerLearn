@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedFromPublishing, canPublishWithFlags, initialItemState } from "./publication-rules";
+import { BLOCKING_FLAGS, blockedFromPublishing, canPublishWithFlags, initialItemState } from "./publication-rules";
 
 test("a generated item with no flags is verified; any flag makes it a draft", () => {
   assert.deepEqual(initialItemState("ok", []), { flags: [], status: "verified" });
@@ -15,18 +15,28 @@ test("a needs_human package adds the needs_human flag to every item, once", () =
   });
 });
 
-test("today a trainer may approve and publish an item despite its flags (no deterministic gate yet)", () => {
+test("an item with no flags is publishable; every blocking flag refuses publication on its own", () => {
   assert.equal(canPublishWithFlags([]), true);
-  assert.equal(canPublishWithFlags(["quote_not_found", "judge_unsupported"]), true);
+  for (const flag of BLOCKING_FLAGS) {
+    assert.equal(canPublishWithFlags([flag]), false, flag);
+    assert.equal(canPublishWithFlags(["missing_misconception", flag]), false, `${flag} alongside an advisory flag`);
+  }
 });
 
-test("blockedFromPublishing lists every item the rule rejects, so approving a package can refuse instead of skipping silently", () => {
+test("style and video flags stay advisory: they warn the trainer but do not block publication", () => {
+  const advisory = ["missing_misconception", "exam_format_repeats_practice", "unknown_clip", "on_screen_text_too_long", "video_shot_count", "no_video"];
+  assert.equal(canPublishWithFlags(advisory), true);
+  assert.equal(canPublishWithFlags(["quote_not_found", "judge_unsupported"]), false);
+});
+
+test("blockedFromPublishing lists every item the rule rejects, so approving a package skips them openly", () => {
   const items = [
     { id: "a", flags: [] },
     { id: "b", flags: ["quote_not_found"] },
     { id: "c", flags: ["judge_unsupported", "quote_not_found"] },
+    { id: "d", flags: ["missing_misconception"] },
   ];
-  assert.deepEqual(blockedFromPublishing(items), [], "today nothing is blocked");
+  assert.deepEqual(blockedFromPublishing(items).map((i) => i.id), ["b", "c"]);
   const strict = (flags: readonly string[]): boolean => !flags.includes("quote_not_found");
   assert.deepEqual(blockedFromPublishing(items, strict).map((i) => i.id), ["b", "c"]);
 });

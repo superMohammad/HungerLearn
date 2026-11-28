@@ -6,7 +6,7 @@ import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps
 import { actorLabel, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
-import { joinOptionTexts, joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
+import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -32,6 +32,35 @@ test("quoteInClause accepts exact sub-quotes and rejects invented ones", () => {
   const clause = "إذا بقي الطلب قيد التجهيز بعد ١٠ دقائق من تسجيل الوصول، أرسل بلاغ «تأخر الاستلام».";
   assert.ok(quoteInClause("بعد 10 دقائق من تسجيل الوصول", clause));
   assert.ok(!quoteInClause("بعد 15 دقيقة من تسجيل الوصول", clause));
+});
+
+test("quoteTooShort: a quote needs at least three words; quoteInClause refuses a one-word quote even when present", () => {
+  assert.ok(quoteTooShort(""));
+  assert.ok(quoteTooShort("استلم"));
+  assert.ok(quoteTooShort("استلم الطلب"));
+  assert.ok(!quoteTooShort("استلم الطلب من"));
+  assert.ok(!quoteTooShort("بعد ١٠ دقائق"));
+  const clause = "استلم الطلب من الفرع ثم سلّمه للعميل.";
+  assert.ok(!quoteInClause("استلم", clause), "a one-word quote is too short even though it is in the clause");
+  assert.ok(quoteInClause("استلم الطلب من", clause));
+});
+
+test("numbersInText folds Arabic-Indic digits and reads integers, decimals and times, but skips letter-digit tokens", () => {
+  assert.deepEqual(numbersInText("بعد ١٥ دقيقة"), ["15"]);
+  assert.deepEqual(numbersInText("المبلغ 10.5 ريال"), ["10.5"]);
+  assert.deepEqual(numbersInText("الساعة 10:30"), ["10:30"]);
+  assert.deepEqual(numbersInText("١٠:٣٠"), ["10:30"]);
+  assert.deepEqual(numbersInText("البند B7 والقسم CW02"), [], "digits inside letter-digit tokens are not numbers");
+  assert.deepEqual(numbersInText("انتظر 15 ثم 15"), ["15", "15"], "every occurrence is listed");
+});
+
+test("numbersNotInSource lists the item's numbers missing from the source, once each, after folding digits", () => {
+  assert.deepEqual(numbersNotInSource("انتظر 30 دقيقة", "انتظر ١٥ دقيقة"), ["30"]);
+  assert.deepEqual(numbersNotInSource("انتظر ١٥ دقيقة", "انتظر 15 دقيقة"), [], "folding digits makes them match");
+  assert.deepEqual(numbersNotInSource("الساعة 10:30", "الساعة ١٠:٣٠"), []);
+  assert.deepEqual(numbersNotInSource("انتظر 15 ثم 15 دقيقة", "انتظر ١٠ دقائق"), ["15"], "a duplicated missing number is listed once");
+  assert.deepEqual(numbersNotInSource("150 ريال", "15 ريال"), ["150"], "15 does not stand in for 150");
+  assert.deepEqual(numbersNotInSource("البند CW02", "البند CW01"), [], "letter-digit tokens are ignored on both sides");
 });
 
 test("textDirection follows the first strong character: Arabic/Hebrew rtl, other letters ltr, digits and punctuation skipped", () => {

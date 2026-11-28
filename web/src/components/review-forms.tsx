@@ -1,12 +1,13 @@
 "use client";
 
 import { startTransition, useActionState, type ReactNode } from "react";
-import { editQuestionAction, type ReviewState } from "@/app/actions";
+import { approveOverrideAction, approvePackageAction, editQuestionAction, type PackageReviewState, type ReviewState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 import type { QuestionItem } from "@/lib/types";
 import { reviewErrorMessage } from "@/lib/user-messages";
 
 const IDLE: ReviewState = { error: null };
+const PACKAGE_IDLE: PackageReviewState = { error: null, approved: 0, skipped: 0 };
 
 const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
 
@@ -36,6 +37,44 @@ export function ReviewForm({ action, className, children }: { action: (previous:
         {children}
       </fieldset>
       <ReviewError error={state.error} />
+    </form>
+  );
+}
+
+/** Approve a blocked item with a recorded reason; the publication gate refuses it without one. */
+export function OverrideApproveForm({ itemId }: { itemId: string }) {
+  const t = useDict();
+  const r = t.admin.review;
+  return (
+    <ReviewForm action={approveOverrideAction.bind(null, itemId)} className="grid gap-2">
+      <label className="text-sm font-medium" htmlFor="override-reason">{r.overrideReason}</label>
+      <input id="override-reason" name="reason" dir="auto" required maxLength={500} placeholder={r.overridePlaceholder} className={field} />
+      <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-brand px-5 font-bold text-brand hover:bg-surface-2">{r.approveOverride}</button>
+    </ReviewForm>
+  );
+}
+
+/** Approve the whole package: publishable items are approved, blocked ones are skipped and counted inline. */
+export function ApprovePackageForm({ packageId }: { packageId: string }) {
+  const t = useDict();
+  const r = t.admin.review;
+  // The bound action ignores the form state and payload; the annotation lets useActionState infer FormData.
+  const approve: (previous: PackageReviewState, formData: FormData) => Promise<PackageReviewState> = approvePackageAction.bind(null, packageId);
+  const [state, action, pending] = useActionState(approve, PACKAGE_IDLE);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        startTransition(() => action(new FormData(form)));
+      }}
+    >
+      <fieldset disabled={pending} aria-busy={pending} className="contents">
+        <button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl border-2 border-brand text-lg font-bold text-brand hover:bg-surface-2 disabled:cursor-wait disabled:opacity-70">{r.approveAll}</button>
+      </fieldset>
+      <ReviewError error={state.error} />
+      {state.skipped > 0 ? <p className="mt-2 w-full rounded-2xl bg-surface-2 p-3 text-sm font-medium text-ink-soft">{r.packageSkipped(state.approved, state.skipped)}</p> : null}
     </form>
   );
 }

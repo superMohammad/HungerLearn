@@ -3,6 +3,8 @@
  * dictionary in `en.ts` has the same shape and is written natively in English, not translated word by word.
  * Training content (lessons, questions, clause quotes) is not here: it stays in its document's language.
  */
+import { uploadNumber } from "@/lib/uploads";
+
 export const ar = {
   meta: {
     description: "منصة تدريب تحوّل أدلة إجراءات العمل إلى تدريب معتمد لكل فئة: المناديب والموظفين والشركاء.",
@@ -22,6 +24,7 @@ export const ar = {
     noResults: "لا نتائج.",
     seconds: (n: number) => `${n} ث`,
     page: (n: number) => `ص ${n}`,
+    upload: (n: number) => `الرفع رقم ${n}`,
     switchLanguage: { label: "English", aria: "Switch to English" },
   },
   labels: {
@@ -78,7 +81,7 @@ export const ar = {
     arrow: "←",
     join: "؛ ",
     /** Learner notification after a v2 changes a procedure they trained on. */
-    update: (title: string, versionId: string) => `تحديث على «${title}» (${versionId}):`,
+    update: (title: string, versionId: string) => `تحديث على «${title}» (الرفع رقم ${uploadNumber(versionId)}):`,
   },
   landing: {
     nav: { paths: "المسارات", journey: "رحلتك", levels: "المستويات", faq: "الأسئلة الشائعة" },
@@ -224,9 +227,26 @@ export const ar = {
     reviewLesson: "راجع الشرح والفيديو",
     empty: "لا يوجد محتوى منشور بعد.",
     loadingScreen: "جارٍ تجهيز الشاشة…",
+    changes: {
+      intro: "تم تحديث هذا الإجراء. اطّلع على ما تغيّر، ثم اجتز الاختبار الجديد لتكمل الإجراء من جديد.",
+      range: (from: string, to: string) => `من ${from} إلى ${to}`,
+      before: "قبل",
+      after: "بعد",
+      added: "قاعدة جديدة",
+      removed: "لم تعد سارية",
+      possibleChange: "قد تكون تغيّرت، تحقّق منها مع مشرفك",
+      possibleBefore: "قد تكون تغيّرت (قبل)، تحقّق منها مع مشرفك",
+      possibleAfter: "قد تكون تغيّرت (بعد)، تحقّق منها مع مشرفك",
+      continueToLesson: "تابع إلى الدرس",
+      review: "راجع ما تغيّر",
+      recheck: "اجتز الاختبار الجديد لتكمل هذا الإجراء من جديد.",
+    },
   },
   screen: {
     lesson: "الشرح",
+    scenario: "الموقف",
+    checklistHint: "حدّد كل ما ينطبق",
+    lessonVideo: "فيديو الشرح",
     startTraining: "ابدأ التدريب",
     phase: { practice: "تمرين", exam: "اختبار" },
     moveUp: (step: string) => `انقل «${step}» للأعلى`,
@@ -243,7 +263,7 @@ export const ar = {
     next: "التالي",
   },
   admin: {
-    nav: { documents: "أدلة الإجراءات", review: "مراجعة المحتوى", readiness: "الجاهزية" },
+    nav: { documents: "أدلة الإجراءات", review: "مراجعة المحتوى", readiness: "الجاهزية", scoreboard: "لوحة النتائج" },
     docs: {
       eyebrow: "إدارة المحتوى",
       title: "أدلة الإجراءات",
@@ -267,7 +287,7 @@ export const ar = {
       submit: "رفع وبدء المعالجة",
     },
     doc: {
-      versions: "النسخ: ",
+      uploads: (current: number, total: number) => `الرفع رقم ${current} من ${total}`,
       pipeline: "سير المعالجة",
       notStarted: "لم تبدأ بعد.",
       step: {
@@ -281,7 +301,7 @@ export const ar = {
       approvedWaiting: "معتمد بانتظار النشر: ",
       onlyPublished: ". لا يرى المتدربون إلا المحتوى المنشور.",
       publish: (n: number) => `نشر المحتوى المعتمد (${n})`,
-      newVersion: (n: number) => `رفع نسخة جديدة (v${n})`,
+      newVersion: (n: number) => `رفع نسخة جديدة من الدليل (الرفع رقم ${n})`,
       compare: "مقارنة وتحديث",
       changesTitle: "ما الذي تغيّر في هذه النسخة؟",
       changesBody: "الإجراءات التي لم تتغيّر بنودها احتفظت بتدريبها المعتمد دون أي تكلفة ذكاء اصطناعي، وأعيد توليد غيرها فقط.",
@@ -375,6 +395,44 @@ export const ar = {
       procedure: "الإجراء",
       state: "الحالة",
       confidentWrong: "أخطأ وهو واثق",
+    },
+    scoreboard: {
+      eyebrow: "نتائج التقييم",
+      title: "لوحة النتائج",
+      intro: "مؤشرات الجودة والتكلفة كما قاستها آخر تجربة على مستندات التطوير. كل رقم يذكر مصدره ووقت قياسه.",
+      loading: "جارٍ تحميل النتائج…",
+      extraction: { title: "اكتمال استخراج القواعد", hint: "نسبة قواعد المستند التي استخرجها النظام بنصّها ومصدرها." },
+      citation: { title: "دقة الاستشهاد بالمصدر", hint: "نسبة عناصر التدريب التي يطابق اقتباسها نص البند الذي تستند إليه." },
+      silent: { title: "أخطاء بلا تنبيه", hint: "عناصر اجتازت التحقق دون أي تنبيه للمراجع رغم إخفاقها في أحد الفحوص. الهدف صفر." },
+      cost: { title: "تكلفة المستند الواحد", hint: "متوسط تكلفة استدعاءات الذكاء الاصطناعي لكل إصدار مستند." },
+      time: { title: "وقت معالجة المستند", hint: "متوسط الوقت الذي عمل فيه النظام على كل إصدار، دون وقت الانتظار." },
+      saving: { title: "ما وفّره تحديث المستند", hint: "تقدير لإجمالي تكلفة إعادة توليد التدريب الذي بقي كما هو، في كل التحديثات." },
+      precision: "الدقة:",
+      exact: "المطابقة الحرفية للأرقام:",
+      items: "عدد عناصر التدريب المقيَّمة:",
+      scored: "المستندات المقيَّمة:",
+      documents: "المستندات المقيَّمة:",
+      skipped: "مستندات لم تُقيَّم:",
+      failedDocuments: "مستندات تعذّر تقييمها:",
+      failedProcedures: "إجراءات تعذّر تقييمها:",
+      partialRun: "التجربة لم تكتمل، فالرقم لا يمثّل كل المستندات.",
+      publishable: "عناصر عليها تنبيه وما زال نشرها ممكناً:",
+      hosted: (model: string) => `لو استُخدم ${model}:`,
+      noHosted: "لم يُحدَّد نموذج مستضاف للمقارنة",
+      tokens: "الرموز (tokens) — إدخال · إخراج:",
+      elapsed: "حتى جاهزية التدريب للمراجعة:",
+      versions: "عدد الإصدارات:",
+      updates: "عدد التحديثات:",
+      unknownSaving: "تحديثات تعذّر تقدير توفيرها:",
+      estimate: "تقدير",
+      duration: (minutes: number, seconds: number) => (minutes === 0 ? `${seconds} ث` : `${minutes} د ${seconds} ث`),
+      notAvailable: "غير متاح",
+      source: "المصدر:",
+      notRun: "لم يُشغَّل بعد",
+      notRunHint: (file: string) => `لا يوجد الملف ${file} بعد. شغّل الأمر التالي ثم أعد تحميل الصفحة:`,
+      invalid: (file: string) => `تعذّرت قراءة الملف ${file}:`,
+      docprocNotLogged: "لا تشمل التكلفة استدعاءات قراءة المستند (docproc) لأنها لا تُسجَّل بعد.",
+      coverage: "استدعاءات بلا عدّ للوحدات · مهام فشلت · مهام قيد التشغيل:",
     },
     ask: {
       label: "سؤالك",

@@ -82,6 +82,8 @@ export function Meter({ value, total, label }: { value: number; total: number; l
   );
 }
 
+export { NumText } from "@/components/num-text";
+
 export function Pill({ children, tone }: { children: ReactNode; tone: "neutral" | "accent" | "warn" | "brand" }) {
   const tones = {
     neutral: "bg-surface-2 text-ink-soft",

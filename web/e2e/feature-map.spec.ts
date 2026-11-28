@@ -1,4 +1,9 @@
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
+import { DICTIONARIES } from "../src/lib/i18n";
+import type { Role } from "../src/lib/types";
+import { createFixtures, removeFixtures, type Fixtures } from "./f05-fixtures";
 
 /**
  * One describe block per docs/feature-map.md row that runs without an LLM or video.
@@ -89,10 +94,42 @@ test.describe("F02 sign-in, guards and sign-out", () => {
   });
 
   row("anonymous visitors are sent to sign-in", async (page) => {
-    for (const path of ["/admin", "/admin/review", "/admin/readiness", "/learn"]) {
+    for (const path of ["/admin", "/admin/review", "/admin/readiness", "/admin/scoreboard", "/learn"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/signin$/);
     }
+  });
+});
+
+test.describe("F08 scoreboard page", () => {
+  for (const { lang, dir } of LANGS) {
+    row(`shows the six metric cards for the admin (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const response = await page.goto("/admin/scoreboard");
+      expect(response?.status()).toBe(200);
+      await expect(page.locator("html")).toHaveAttribute("dir", dir);
+      // Each card shows its number ("ok") or, without its result file (as in CI), the command that produces it.
+      // "invalid" means a result file no longer matches what the page expects, so it fails the row.
+      await expect(page.locator("[data-metric]")).toHaveCount(6);
+      for (const id of ["extraction", "citation", "silent", "cost", "time", "saving"]) {
+        const card = page.locator(`[data-metric="${id}"]`);
+        await expect(card, id).toBeVisible();
+        const state = await card.getAttribute("data-state");
+        expect(["ok", "missing"], `${id} is ${state}`).toContain(state);
+        if (state === "missing") await expect(card.locator("code"), `${id} shows its command`).toBeVisible();
+        else await expect(card.locator(".num").first(), `${id} shows a number`).toBeVisible();
+      }
+    });
+  }
+
+  row("a learner cannot open the scoreboard", async (page) => {
+    await useLanguage(page, "en");
+    await signIn(page, LEARNER_EMAIL);
+    await expect(page).toHaveURL(/\/learn$/);
+    await page.goto("/admin/scoreboard");
+    await expect(page).toHaveURL(/\/signin$/);
   });
 });
 
@@ -106,5 +143,192 @@ test.describe("F06 readiness page", () => {
       expect(response?.status()).toBe(200);
       await expect(page.locator("main")).toBeVisible();
     });
+  }
+});
+
+/**
+ * F05 after a new upload (B7): a learner whose badge is being re-checked sees "What changed" (old and new
+ * text of changed, added and removed clauses only) before the lesson and the new exam; needs_refresh stays
+ * until the new exam is passed. Seeds a disposable database only (see e2e/b7-fixtures.ts).
+ */
+test.describe("F05 what changed before the new exam (B7)", () => {
+  const UI = {
+    ar: { whatChanged: "ما الذي تغيّر؟", from: "الرفع رقم 1", to: "الرفع رقم 2", toSkipped: "الرفع رقم 3", continue: "تابع إلى الدرس", start: "ابدأ التدريب", sure: "متأكد", next: "التالي", refresh: "يحتاج إعادة تدريب", mastered: "اجتاز", back: "العودة لإجراءاتي", review: "راجع ما تغيّر" },
+    en: { whatChanged: "What changed?", from: "Upload 1", to: "Upload 2", toSkipped: "Upload 3", continue: "Continue to the lesson", start: "Start training", sure: "I'm sure", next: "Next", refresh: "Needs a refresher", mastered: "Passed", back: "Back to my procedures", review: "Review what changed" },
+  } as const;
+  const CASES = [
+    { doc: "Arabic courier document", spec: COURIER, shown: [CW02_V1, CW02_V2], hidden: [CW01, CW04], learners: { ar: "khalid@hungerlearn.test", en: "haya@hungerlearn.test" } },
+    { doc: "English employee document", spec: EMPLOYEE, shown: [ED02_V1, ED02_V2, ED04], hidden: [ED01], learners: { ar: "abdullah@hungerlearn.test", en: "munira@hungerlearn.test" } },
+  ] as const;
+  const RECHECK = [
+    { lang: "ar", spec: COURIER, email: "majed@hungerlearn.test", learnerId: "HL-106" },
+    { lang: "en", spec: EMPLOYEE, email: "lama@hungerlearn.test", learnerId: "HL-204" },
+  ] as const;
+
+  let fixtures: B7Fixtures | undefined;
+  const seeded = new Map<string, Seeded>();
+
+  test.beforeAll(async () => {
+    fixtures = new B7Fixtures();
+    seeded.set("courier", await fixtures.seed(COURIER, ["HL-104", "HL-105", "HL-106"]));
+    seeded.set("employee", await fixtures.seed(EMPLOYEE, ["HL-202", "HL-203", "HL-204"]));
+    seeded.set("courier-skip", await fixtures.seed(COURIER_SKIPPED, ["HL-107", "HL-102"]));
+  });
+  test.afterAll(async () => {
+    await fixtures?.cleanup();
+  });
+
+  function seededFor(spec: { suffix: string }): Seeded {
+    const s = seeded.get(spec.suffix);
+    if (s === undefined) throw new Error(`fixture ${spec.suffix} was not seeded`);
+    return s;
+  }
+
+  async function answer(page: Page, option: string, sure: string): Promise<void> {
+    // "Next" does router.replace + router.refresh, so the question can re-render after the choice is made
+    // and lose it (the confidence buttons stay disabled). Choose and submit together until it is accepted.
+    const radio = page.getByRole("radio", { name: option });
+    const submit = page.getByRole("button", { name: sure, exact: true });
+    await expect(async () => {
+      await radio.check({ timeout: 2000 });
+      await submit.click({ timeout: 2000 });
+    }).toPass();
+    await expect(page.locator('section[aria-live="polite"]')).toBeVisible();
+  }
+
+  for (const c of CASES) {
+    for (const { lang, dir } of LANGS) {
+      row(`${c.doc}: What changed shows only the changed clauses, before the lesson (${lang} UI)`, async (page) => {
+        const ui = UI[lang];
+        const s = seededFor(c.spec);
+        await useLanguage(page, lang);
+        await signIn(page, c.learners[lang]);
+        await expect(page).toHaveURL(/\/learn$/);
+        const card = page.locator(`li a[href*="${s.procedureKey}"]`);
+        await expect(card).toContainText(ui.refresh);
+        await card.click();
+        await expect(page.locator("html")).toHaveAttribute("dir", dir);
+        await expect(page.getByRole("heading", { name: ui.whatChanged })).toBeVisible();
+        const lesson = page.locator('article[aria-labelledby="what-changed-title"]');
+        await expect(lesson).toContainText(ui.from);
+        await expect(lesson).toContainText(ui.to);
+        const quotes = lesson.locator("blockquote.source-quote");
+        await expect(quotes).toHaveText([...c.shown]);
+        for (const q of await quotes.all()) await expect(q).toHaveAttribute("dir", "auto");
+        for (const hidden of c.hidden) await expect(page.locator("body")).not.toContainText(hidden);
+        await expect(page.getByRole("link", { name: ui.continue })).toBeVisible();
+      });
+    }
+  }
+
+  const SKIPPED = { ar: "rayan@hungerlearn.test", en: "sara@hungerlearn.test" } as const;
+  for (const { lang, dir } of LANGS) {
+    row(`skipped upload: a learner flagged at upload 2 who returns at upload 3 sees every change since upload 1 (${lang} UI)`, async (page) => {
+      const ui = UI[lang];
+      const s = seededFor(COURIER_SKIPPED);
+      await useLanguage(page, lang);
+      await signIn(page, SKIPPED[lang]);
+      await expect(page).toHaveURL(/\/learn$/);
+      await page.locator(`li a[href*="${s.procedureKey}"]`).click();
+      await expect(page.locator("html")).toHaveAttribute("dir", dir);
+      const lesson = page.locator('article[aria-labelledby="what-changed-title"]');
+      await expect(lesson).toContainText(ui.from);
+      await expect(lesson).toContainText(ui.toSkipped);
+      await expect(lesson.locator("blockquote.source-quote")).toHaveText([CW02_V1, CW02_V2, CW04, CW04_V3]);
+      await expect(page.locator("body")).not.toContainText(CW01);
+      await expect(page.getByRole("link", { name: ui.continue })).toBeVisible();
+    });
+  }
+
+  for (const r of RECHECK) {
+    row(`badge recheck: needs refresh survives a wrong exam answer and passing restores the badge (${r.lang} UI, ${r.spec.language} document)`, async (page) => {
+      test.slow(); // eleven page loads and four graded answers
+      const ui = UI[r.lang];
+      const s = seededFor(r.spec);
+      await useLanguage(page, r.lang);
+      await signIn(page, r.email);
+      await expect(page).toHaveURL(/\/learn$/);
+      await page.goto(s.path);
+      await page.getByRole("link", { name: ui.continue }).click();
+      await page.getByRole("link", { name: ui.start }).click();
+
+      await answer(page, r.spec.right, ui.sure); // practice
+      await page.getByRole("button", { name: ui.next, exact: true }).click();
+      await answer(page, r.spec.wrong, ui.sure); // exam, wrong
+      await page.goto("/learn");
+      await expect(page.locator(`li a[href*="${s.procedureKey}"]`)).toContainText(ui.refresh);
+
+      await page.goto(s.path); // first answer given: the flow continues, What changed stays one click away
+      await expect(page.getByRole("link", { name: ui.review })).toBeVisible();
+      await answer(page, r.spec.right, ui.sure); // practice again after the failed exam
+      await page.getByRole("button", { name: ui.next, exact: true }).click();
+      await answer(page, r.spec.right, ui.sure); // exam, right
+      await page.getByRole("link", { name: ui.back }).click();
+      await expect(page).toHaveURL(/\/learn$/);
+      await expect(page.locator(`li a[href*="${s.procedureKey}"]`)).toContainText(ui.mastered);
+    });
+  }
+});
+
+/**
+ * F05 role/device layouts on isolated synthetic published training (e2e/f05-fixtures.ts). Each seeded
+ * learner's stored device matches their role (courier phone, employee laptop, partner tablet). The row only
+ * looks at screens; it never submits an answer, so no attempts or mastery are written.
+ */
+const LAYOUT_CASES: { role: Role; email: string; layout: string; viewport: { width: number; height: number }; skipsLesson: boolean }[] = [
+  { role: "courier", email: "fahad@hungerlearn.test", layout: "video_question", viewport: { width: 390, height: 844 }, skipsLesson: true },
+  { role: "employee", email: "noura@hungerlearn.test", layout: "scenario", viewport: { width: 1440, height: 900 }, skipsLesson: false },
+  { role: "partner", email: "laymouna@hungerlearn.test", layout: "checklist", viewport: { width: 820, height: 1180 }, skipsLesson: false },
+];
+
+test.describe("F05 learner flow: role and device layouts", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang, dir } of LANGS) {
+    for (const c of LAYOUT_CASES) {
+      row(`${c.role} sees the ${c.layout} layout (${lang})`, async (page) => {
+        await page.setViewportSize(c.viewport);
+        await useLanguage(page, lang);
+        await signIn(page, c.email);
+        await expect(page).toHaveURL(/\/learn$/);
+        if (fixtures === undefined) throw new Error("F05 fixtures were not created");
+        const { documentId, procedureKey } = fixtures.byRole[c.role];
+        await page.goto(`/learn/${documentId}/${procedureKey}`);
+        await expect(page.locator("html")).toHaveAttribute("dir", dir);
+        if (!c.skipsLesson) {
+          // The first visit shows the lesson; the learner starts the questions from it.
+          await expect(page.locator("article[data-layout]")).toHaveCount(0);
+          await page.locator('a[href$="?start=1"]').click();
+        }
+        const screen = page.locator("article[data-layout]");
+        await expect(screen).toHaveAttribute("data-layout", c.layout);
+        const t = DICTIONARIES[lang];
+        // The training content is Arabic, so it reads right to left in both UI languages.
+        await expect(screen.locator("fieldset")).toHaveCSS("direction", "rtl");
+        if (c.layout === "video_question") {
+          await expect(screen.locator("video")).toHaveAttribute("src", /^\/api\/media\//);
+          await expect(screen.locator("video")).toHaveAttribute("aria-label", t.screen.lessonVideo);
+          await expect(screen.getByRole("link", { name: t.learn.reviewLesson })).toHaveAttribute("href", /\?lesson=1$/);
+          await expect(screen.locator("legend")).toHaveCount(1);
+        }
+        if (c.layout === "scenario") {
+          await expect(screen.getByText(t.screen.scenario, { exact: true })).toBeVisible();
+          await expect(screen.getByText("اتصل عميل غاضب", { exact: false })).toBeVisible();
+          await expect(screen.getByText("اتصل عميل غاضب", { exact: false })).toHaveCSS("direction", "rtl");
+        }
+        if (c.layout === "checklist") {
+          await expect(screen.getByText(t.screen.checklistHint, { exact: true })).toBeVisible();
+          await expect(screen.locator('input[type="checkbox"]')).toHaveCount(4);
+        }
+        const dirOut = process.env.VERIFY_DIR;
+        // The named evidence is taken inside the body, so wait for loading states here too (row() checks again).
+        await expect(page.locator('[aria-busy="true"]').filter({ visible: true })).toHaveCount(0);
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F05-${c.role}-${c.layout}-${lang}.png`), fullPage: true });
+      });
+    }
   }
 });

@@ -11,9 +11,8 @@ export const ITEM_STATUSES = ["draft", "verified", "approved", "published", "out
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export type ItemKind = "lesson" | "practice" | "exam";
 /** Audit-log actions written to `item_events` by the pipeline and the review flow. */
-export type ItemEventAction = "generated" | "carried_over" | "superseded" | "approve" | "approve_package" | "reject" | "edit" | "retire" | "publish";
-/** Audit-log actors: the two system actors, or an admin identified by email (`admin:<email>`). */
-export type ItemActor = "ai:generator" | "ai:pipeline" | `admin:${string}`;
+export const ITEM_EVENT_ACTIONS = ["generated", "carried_over", "superseded", "approve", "approve_package", "reject", "edit", "retire", "publish"] as const;
+export type ItemEventAction = (typeof ITEM_EVENT_ACTIONS)[number];
 export type PackageStatus = "ok" | "needs_human" | "skipped";
 export type MasteryState = "not_started" | "in_progress" | "mastered" | "needs_refresh";
 export type ClauseStatus = "unchanged" | "moved" | "changed" | "added" | "removed" | "needs_review";

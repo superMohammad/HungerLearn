@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { composeQuestion, composeScreen, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps } from "./question-rules";
-import { DICTIONARIES } from "./i18n";
+import { actorLabel, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
 import { joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
@@ -52,6 +52,17 @@ test("joinOrderedSteps arrows follow the content's direction, not the UI languag
   assert.equal(joinOrderedSteps(["123 استلم", "سلّم"]), "123 استلم ← سلّم");
   assert.equal(joinOrderedSteps(["واحد"]), "واحد");
   assert.equal(joinOrderedSteps([]), "");
+});
+
+test("actorLabel translates system actors, shows an admin's email, and keeps legacy actors as stored", () => {
+  const en = DICTIONARIES.en.admin.review.actor;
+  assert.equal(actorLabel("ai:generator", en), "Training generator (AI)");
+  assert.equal(actorLabel("ai:pipeline", en), "Processing pipeline (AI)");
+  assert.equal(actorLabel("admin:sara@example.com", en), "sara@example.com");
+  assert.equal(actorLabel("trainer:demo", en), "trainer:demo");
+  const ar = DICTIONARIES.ar.admin.review.actor;
+  assert.equal(actorLabel("ai:generator", ar), "مولّد التدريب الآلي");
+  assert.equal(actorLabel("trainer:demo", ar), "trainer:demo");
 });
 
 test("grading follows the approved key for every format", () => {

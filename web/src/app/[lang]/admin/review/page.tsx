@@ -8,21 +8,15 @@ import { CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/comp
 import { citedClauses } from "@/lib/carry-over";
 import { listClauses } from "@/lib/docproc";
 import { getItem, getLessonVideo, getPackage, listItemEvents, listReviewQueue } from "@/lib/repo";
-import type { Dict } from "@/lib/i18n";
+import { actorLabel, type Dict } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
-import type { Clause, ItemActor, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
+import type { Clause, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 
 const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
 
 function itemTitle(item: TrainingItem): string {
   return item.kind === "lesson" ? item.payload.title : item.payload.prompt;
-}
-
-/** Display name of an audit actor: the system actors are translated, an admin is shown by their email. */
-function actorLabel(actor: ItemActor, labels: Dict["admin"]["review"]["actor"]): string {
-  if (actor === "ai:generator" || actor === "ai:pipeline") return labels[actor];
-  return actor.slice("admin:".length);
 }
 
 async function Queue({ selected, t }: { selected: string | null; t: Dict }) {

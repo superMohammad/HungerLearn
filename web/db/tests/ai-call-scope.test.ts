@@ -226,6 +226,7 @@ test("package generation and its judge calls log the procedure's version", async
     procedureKey: "pickup-delay",
     ordinal: 0,
     title: "تأخر تجهيز الطلب",
+    titleTranslation: null,
     steps: ["بلّغ مركز التوزيع"],
     stableIds: [CLAUSE.stableId],
   };

@@ -8,6 +8,7 @@ import { branchName } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
 import { nameFor } from "@/lib/names";
+import { TitleTranslation } from "@/components/title-translation";
 import { getLearner } from "@/lib/repo";
 
 async function LearnerHome() {
@@ -59,6 +60,7 @@ async function LearnerHome() {
             <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="flex min-h-16 items-center justify-between gap-4 rounded-3xl border border-line bg-surface p-5 hover:border-brand">
               <span>
                 <span className="block text-lg font-bold" dir="auto">{p.title}</span>
+                <TitleTranslation translation={p.titleTranslation} documentLanguage={p.documentLanguage} uiLanguage={lang} className="block text-sm text-ink" />
                 <span className="text-sm text-ink-soft" dir="auto">{p.documentTitle}</span>
               </span>
               <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>

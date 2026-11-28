@@ -54,29 +54,29 @@ export async function nextVersionId(documentId: string): Promise<string> {
 
 // ---------------------------------------------------------------- procedures
 
-type ProcedureRow = { id: string; document_id: string; version_id: string; procedure_key: string; ordinal: number; title: string; steps: string[]; stable_ids: string[] };
+type ProcedureRow = { id: string; document_id: string; version_id: string; procedure_key: string; ordinal: number; title: string; title_translation: string | null; steps: string[]; stable_ids: string[] };
 
 function toProcedure(r: ProcedureRow): Procedure {
-  return { id: r.id, documentId: r.document_id, versionId: r.version_id, procedureKey: r.procedure_key, ordinal: r.ordinal, title: r.title, steps: r.steps, stableIds: r.stable_ids };
+  return { id: r.id, documentId: r.document_id, versionId: r.version_id, procedureKey: r.procedure_key, ordinal: r.ordinal, title: r.title, titleTranslation: r.title_translation, steps: r.steps, stableIds: r.stable_ids };
 }
 
 export async function listProcedures(documentId: string, versionId: string): Promise<Procedure[]> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures
     WHERE document_id = ${documentId} AND version_id = ${versionId} ORDER BY ordinal`;
   return rows.map(toProcedure);
 }
 
 export async function getProcedure(procedureId: string): Promise<Procedure> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures WHERE id = ${procedureId}`;
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures WHERE id = ${procedureId}`;
   if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
   return toProcedure(rows[0]);
 }
 
 export async function getProcedureByKey(documentId: string, versionId: string, procedureKey: string): Promise<Procedure> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures
     WHERE document_id = ${documentId} AND version_id = ${versionId} AND procedure_key = ${procedureKey}`;
   if (rows.length === 0) throw new Error(`Unknown procedure ${procedureKey} in ${documentId} ${versionId}`);
   return toProcedure(rows[0]);
@@ -84,10 +84,18 @@ export async function getProcedureByKey(documentId: string, versionId: string, p
 
 export async function insertProcedure(p: Omit<Procedure, "id">): Promise<string> {
   const [row] = await sql()<{ id: string }[]>`
-    INSERT INTO procedures (document_id, version_id, procedure_key, ordinal, title, steps, stable_ids)
-    VALUES (${p.documentId}, ${p.versionId}, ${p.procedureKey}, ${p.ordinal}, ${p.title}, ${sql().json(p.steps)}, ${sql().json(p.stableIds)})
+    INSERT INTO procedures (document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids)
+    VALUES (${p.documentId}, ${p.versionId}, ${p.procedureKey}, ${p.ordinal}, ${p.title}, ${p.titleTranslation}, ${sql().json(p.steps)}, ${sql().json(p.stableIds)})
     RETURNING id`;
   return row.id;
+}
+
+/** Stores translated titles (procedure id → title in the other UI language); every id must exist. */
+export async function setTitleTranslations(translations: ReadonlyMap<string, string>): Promise<void> {
+  for (const [procedureId, title] of translations) {
+    const rows = await sql()`UPDATE procedures SET title_translation = ${title} WHERE id = ${procedureId} RETURNING id`;
+    if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
+  }
 }
 
 export async function updateProcedureSteps(procedureId: string, steps: string[]): Promise<void> {

@@ -10,14 +10,15 @@ import { getComparison, listClauses, listVersions } from "@/lib/docproc";
 import { reasonLabel } from "@/lib/reasons";
 import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
 import type { Dict } from "@/lib/i18n";
-import { getDict } from "@/lib/i18n-server";
+import { TitleTranslation } from "@/components/title-translation";
+import { getDict, getLang } from "@/lib/i18n-server";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
-  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update };
+  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update, translate: labels.translate };
   return fixed[step] ?? step;
 }
 
@@ -37,7 +38,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const { id: documentId } = await params;
   await connection();
   await ensureAdmin();
-  const [doc, t] = await Promise.all([getDocument(documentId), getDict()]);
+  const [doc, t, lang] = await Promise.all([getDocument(documentId), getDict(), getLang()]);
   const d = t.admin.doc;
   const [versions, jobs] = await Promise.all([listVersions(documentId), listJobs(documentId)]);
   const running = jobs.some((j) => j.status === "running");
@@ -142,7 +143,10 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
             <li key={p.id} className="rounded-3xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="num text-ink-soft">#{p.ordinal + 1}</span>
-                <h3 className="text-lg font-bold"><span dir="auto">{p.title}</span></h3>
+                <h3 className="text-lg font-bold">
+                  <span dir="auto">{p.title}</span>
+                  <TitleTranslation translation={p.titleTranslation} documentLanguage={doc.language} uiLanguage={lang} className="ms-2 text-sm font-normal text-ink-soft" />
+                </h3>
                 {pkg !== undefined ? (
                   <Pill tone={pkg.status === "ok" ? "brand" : pkg.status === "needs_human" ? "warn" : "neutral"}>
                     {pkg.status === "needs_human" ? <WarnIcon /> : null}

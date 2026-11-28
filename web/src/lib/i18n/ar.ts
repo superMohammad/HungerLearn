@@ -328,6 +328,7 @@ export const ar = {
         understand: "تحليل المستند",
         procedures: "تقسيم الإجراءات",
         update: "تحديث النسخة",
+        translate: "ترجمة عناوين الإجراءات",
         generate: (title: string) => `توليد التدريب: ${title}`,
       },
       publishTitle: "الاعتماد والنشر",

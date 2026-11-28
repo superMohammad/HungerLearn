@@ -322,6 +322,7 @@ export const en: Dict = {
         understand: "Reading the document",
         procedures: "Grouping into procedures",
         update: "Updating to the new version",
+        translate: "Translating procedure titles",
         generate: (title: string) => `Generating training: ${title}`,
       },
       publishTitle: "Approve & publish",

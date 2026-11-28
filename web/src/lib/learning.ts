@@ -7,14 +7,14 @@ import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
 import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
-import type { Confidence, HlDocument, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
+import type { Confidence, HlDocument, Language, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
 
-export type ProcedureProgress = { documentId: string; documentTitle: string; procedureKey: string; title: string; state: MasteryState };
+export type ProcedureProgress = { documentId: string; documentTitle: string; documentLanguage: Language; procedureKey: string; title: string; titleTranslation: string | null; state: MasteryState };
 
 /** Procedures with published training for the learner's role, in the current version of each document. */
 export async function learnerProgress(learner: Learner): Promise<ProcedureProgress[]> {
-  const rows = await sql()<{ document_id: string; document_title: string; procedure_key: string; title: string; state: MasteryState | null }[]>`
-    SELECT d.document_id, d.title AS document_title, p.procedure_key, p.title, m.state
+  const rows = await sql()<{ document_id: string; document_title: string; language: Language; procedure_key: string; title: string; title_translation: string | null; state: MasteryState | null }[]>`
+    SELECT d.document_id, d.title AS document_title, d.language, p.procedure_key, p.title, p.title_translation, m.state
     FROM hl_documents d
     JOIN procedures p ON p.document_id = d.document_id AND p.version_id = d.current_version_id
     LEFT JOIN mastery m ON m.learner_id = ${learner.learnerId} AND m.document_id = d.document_id AND m.procedure_key = p.procedure_key
@@ -22,7 +22,10 @@ export async function learnerProgress(learner: Learner): Promise<ProcedureProgre
       AND EXISTS (SELECT 1 FROM training_items i WHERE i.document_id = p.document_id AND i.version_id = p.version_id
                     AND i.procedure_key = p.procedure_key AND i.status = 'published')
     ORDER BY d.created_at, p.ordinal`;
-  return rows.map((r) => ({ documentId: r.document_id, documentTitle: r.document_title, procedureKey: r.procedure_key, title: r.title, state: r.state ?? "not_started" }));
+  return rows.map((r) => ({
+    documentId: r.document_id, documentTitle: r.document_title, documentLanguage: r.language, procedureKey: r.procedure_key,
+    title: r.title, titleTranslation: r.title_translation, state: r.state ?? "not_started",
+  }));
 }
 
 /**

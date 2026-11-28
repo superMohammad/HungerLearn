@@ -54,6 +54,8 @@ export type Procedure = {
   procedureKey: string;
   ordinal: number;
   title: string;
+  /** The title in the other UI language (null until translated); shown under the original. */
+  titleTranslation: string | null;
   steps: string[];
   stableIds: string[];
 };

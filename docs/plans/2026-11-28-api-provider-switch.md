@@ -3,6 +3,7 @@
 **Risk tier:** High-risk (API keys, `scripts/setup-teammate.mjs`, `AGENTS.md` files; multi-package model change)
 
 <!-- Approval: the approver adds the **Approved:** line here by hand. -->
+**Approved:** @superMohammad, 2026-11-28
 
 
 ## Context

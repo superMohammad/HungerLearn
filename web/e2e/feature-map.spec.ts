@@ -101,6 +101,32 @@ test.describe("F02 sign-in, guards and sign-out", () => {
   });
 });
 
+test.describe("F03 upload: expected failures are one short translated sentence", () => {
+  for (const { lang, dir } of LANGS) {
+    row(`a wrong file type is refused inline, before anything is saved (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      // Scoped to the upload form: the header has its own submit (sign-out) and Next adds a route-announcer alert.
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload message");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-message-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "notes.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileType);
+      await expect(page).toHaveURL(/\/admin$/);
+      await expect(page.locator("html")).toHaveAttribute("dir", dir);
+    });
+
+    row(`an unknown page shows the translated not-found message (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      const response = await page.goto(`/${lang}/no-such-page`);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByText(DICTIONARIES[lang].errors.notFound)).toBeVisible();
+    });
+  }
+});
+
 test.describe("F08 scoreboard page", () => {
   for (const { lang, dir } of LANGS) {
     row(`shows the six metric cards for the admin (${lang})`, async (page) => {

@@ -95,36 +95,37 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
 
       <StageStepper stage={stage} d={d} />
 
-      <div className="mb-8 grid gap-6 lg:grid-cols-[1fr_360px]">
-        <Card className="">
-          <h2 className="text-lg font-bold">{d.pipeline}</h2>
-          {jobs.length === 0 ? <p className="mt-2 text-ink-soft">{d.notStarted}</p> : (
-            <details className="mt-3">
-              <summary className="cursor-pointer text-sm font-semibold text-ink-soft">{d.details}</summary>
-              <ol className="mt-3 grid gap-2">
-                {jobs.map((j) => (
-                  <li key={j.id} className="flex flex-wrap items-center gap-3 text-sm">
-                    <span className="text-ink-soft"><NumText text={t.common.upload(uploadNumber(j.versionId))} /></span>
-                    <span className="font-medium"><bdi>{stepLabel(j.step, d.step)}</bdi></span>
-                    <Pill tone={j.status === "failed" ? "warn" : j.status === "running" ? "accent" : "neutral"}>
-                      {j.status === "failed" ? <WarnIcon /> : j.status === "done" ? <CheckIcon /> : null}
-                      {t.labels.job[j.status]}
-                    </Pill>
-                    {j.error !== "" ? (
-                      <div className="w-full rounded-xl bg-ember-bg p-2 text-sm text-ember">
-                        <p>{t.errors.pipeline}</p>
-                        <details className="mt-1">
-                          <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
-                          <code className="mt-1 block overflow-x-auto whitespace-pre-wrap text-xs" dir="ltr">{j.error.slice(0, 600)}</code>
-                        </details>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            </details>
-          )}
-        </Card>
+      {/* Raw pipeline steps stay one click away; they open by themselves only when the latest step failed (jobs are newest first). */}
+      <section className="mb-6" aria-label={d.pipeline}>
+      {jobs.length === 0 ? <p className="mt-2 text-ink-soft">{d.notStarted}</p> : (
+        <details open={jobs[0]?.status === "failed"}>
+          <summary className="cursor-pointer text-sm font-semibold text-ink-soft">{d.details}</summary>
+          <ol className="mt-3 grid gap-2">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="text-ink-soft"><NumText text={t.common.upload(uploadNumber(j.versionId))} /></span>
+                <span className="font-medium"><bdi>{stepLabel(j.step, d.step)}</bdi></span>
+                <Pill tone={j.status === "failed" ? "warn" : j.status === "running" ? "accent" : "neutral"}>
+                  {j.status === "failed" ? <WarnIcon /> : j.status === "done" ? <CheckIcon /> : null}
+                  {t.labels.job[j.status]}
+                </Pill>
+                {j.error !== "" ? (
+                  <div className="w-full rounded-xl bg-ember-bg p-2 text-sm text-ember">
+                    <p>{t.errors.pipeline}</p>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+                      <code className="mt-1 block overflow-x-auto whitespace-pre-wrap text-xs" dir="ltr">{j.error.slice(0, 600)}</code>
+                    </details>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      </section>
+
+      <div className="mb-8 grid max-w-xl gap-6">
         <Card className="">
           <h2 className="text-lg font-bold">{d.publishTitle}</h2>
           <p className="mt-1 text-sm text-ink-soft">

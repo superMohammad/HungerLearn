@@ -24,7 +24,7 @@ export function ConfirmForm({ action, className, buttonClassName, label, pending
   disabled: boolean;
 }) {
   const t = useDict();
-  const [state, formAction, pending] = useActionState(async (): Promise<ConfirmState> => action(), IDLE);
+  const [state, formAction, pending] = useActionState(action, IDLE);
   const showConfirmation = state.confirmed && !disabled;
   return (
     <form action={formAction} className={className}>

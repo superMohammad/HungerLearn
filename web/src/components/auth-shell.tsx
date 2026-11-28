@@ -35,7 +35,7 @@ export async function AuthShell({ title, subtitle, children }: { title: string; 
       </main>
       <aside className="relative hidden overflow-hidden bg-bg p-12 text-ink lg:flex lg:flex-col lg:justify-between" aria-label={t.auth.panelAria}>
         <BrandPhoto name="auth" alt={t.auth.photoAlt} className="absolute inset-0 size-full object-cover" priority />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-bg via-bg/80 to-transparent" />
+        <div aria-hidden="true" className="absolute inset-0 bg-linear-to-t from-bg via-bg/80 to-bg/60" />
         <div aria-hidden="true" className="absolute -bottom-24 -start-24 size-96 rounded-full bg-accent/20" />
         <p className="relative text-sm font-semibold tracking-wide text-brand">HungerLearn</p>
         <div className="relative">

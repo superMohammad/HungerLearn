@@ -6,7 +6,7 @@ import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps
 import { DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
-import { normalizeText, quoteInClause } from "./text";
+import { joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -32,6 +32,26 @@ test("quoteInClause accepts exact sub-quotes and rejects invented ones", () => {
   const clause = "إذا بقي الطلب قيد التجهيز بعد ١٠ دقائق من تسجيل الوصول، أرسل بلاغ «تأخر الاستلام».";
   assert.ok(quoteInClause("بعد 10 دقائق من تسجيل الوصول", clause));
   assert.ok(!quoteInClause("بعد 15 دقيقة من تسجيل الوصول", clause));
+});
+
+test("textDirection follows the first strong character: Arabic/Hebrew rtl, other letters ltr, digits and punctuation skipped", () => {
+  assert.equal(textDirection("استلم الطلب من الفرع"), "rtl");
+  assert.equal(textDirection("Pick up the order"), "ltr");
+  assert.equal(textDirection("123 استلم"), "rtl");
+  assert.equal(textDirection("١٢٣ استلم"), "rtl");
+  assert.equal(textDirection("123 pick"), "ltr");
+  assert.equal(textDirection("«استلم»"), "rtl");
+  assert.equal(textDirection("בדיקה"), "rtl");
+  assert.equal(textDirection(""), "ltr");
+  assert.equal(textDirection("123 ١٢٣"), "ltr");
+});
+
+test("joinOrderedSteps arrows follow the content's direction, not the UI language", () => {
+  assert.equal(joinOrderedSteps(["استلم الطلب", "تحقّق من الرقم", "سلّم الطلب"]), "استلم الطلب ← تحقّق من الرقم ← سلّم الطلب");
+  assert.equal(joinOrderedSteps(["Pick up", "Check the number", "Hand over"]), "Pick up → Check the number → Hand over");
+  assert.equal(joinOrderedSteps(["123 استلم", "سلّم"]), "123 استلم ← سلّم");
+  assert.equal(joinOrderedSteps(["واحد"]), "واحد");
+  assert.equal(joinOrderedSteps([]), "");
 });
 
 test("grading follows the approved key for every format", () => {

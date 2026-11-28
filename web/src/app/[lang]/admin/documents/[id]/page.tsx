@@ -62,7 +62,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
     <>
       <AutoRefresh active={running} intervalMs={4000} />
       <PageHeader eyebrow={`${t.labels.role[doc.role]} · ${t.labels.language[doc.language]}`} title={doc.title}>
-        <span className="num">{documentId}</span> · {versionId === null ? "…" : <NumText text={d.uploads(uploadNumber(versionId), versions.length)} />}
+        <bdi className="num">{documentId}</bdi> · {versionId === null ? "…" : <NumText text={d.uploads(uploadNumber(versionId), versions.length)} />}
       </PageHeader>
 
       <div className="mb-8 grid gap-6 lg:grid-cols-[1fr_360px]">

@@ -9,14 +9,20 @@ import { citedClauses } from "@/lib/carry-over";
 import { listClauses } from "@/lib/docproc";
 import { getItem, getLessonVideo, getPackage, listItemEvents, listReviewQueue } from "@/lib/repo";
 import type { Dict } from "@/lib/i18n";
-import { getDict } from "@/lib/i18n-server";
-import type { Clause, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
+import { getDict, getLang } from "@/lib/i18n-server";
+import type { Clause, ItemActor, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 
 const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
 
 function itemTitle(item: TrainingItem): string {
   return item.kind === "lesson" ? item.payload.title : item.payload.prompt;
+}
+
+/** Display name of an audit actor: the system actors are translated, an admin is shown by their email. */
+function actorLabel(actor: ItemActor, labels: Dict["admin"]["review"]["actor"]): string {
+  if (actor === "ai:generator" || actor === "ai:pipeline") return labels[actor];
+  return actor.slice("admin:".length);
 }
 
 async function Queue({ selected, t }: { selected: string | null; t: Dict }) {
@@ -53,20 +59,20 @@ function QuestionBody({ item, t }: { item: QuestionItem; t: Dict }) {
   return (
     <div className="grid gap-3">
       <p className="text-sm text-ink-soft">{t.labels.format[q.format]}{q.time_limit_seconds !== null ? ` · ${t.common.seconds(q.time_limit_seconds)}` : ""}</p>
-      <div className="grid gap-3" dir="auto">
-      {q.scene !== null ? <p className="rounded-2xl bg-surface-2 p-4">{q.scene}</p> : null}
-      <p className="font-semibold">{q.prompt}</p>
+      <div className="grid gap-3">
+      {q.scene !== null ? <p className="rounded-2xl bg-surface-2 p-4" dir="auto">{q.scene}</p> : null}
+      <p className="font-semibold" dir="auto">{q.prompt}</p>
       {q.options.length > 0 ? (
         <ol className="grid gap-2">
           {q.options.map((o, i) => (
             <li key={i} className={`rounded-xl border p-3 ${o.correct ? "border-brand bg-surface-2 font-medium" : "border-line"}`}>
-              <span className="flex items-start gap-2">{o.correct ? <span className="mt-1 text-brand"><CheckIcon /></span> : null}{o.text}</span>
-              {o.misconception !== null ? <span className="mt-1 block text-xs text-ink-soft">{r.misconception}{o.misconception}</span> : null}
+              <span className="flex items-start gap-2">{o.correct ? <span className="mt-1 text-brand"><CheckIcon /></span> : null}<span dir="auto">{o.text}</span></span>
+              {o.misconception !== null ? <span className="mt-1 block text-xs text-ink-soft">{r.misconception}<span dir="auto">{o.misconception}</span></span> : null}
             </li>
           ))}
         </ol>
       ) : null}
-      {q.correct_order.length > 0 ? <ol className="grid list-decimal gap-1 ps-5">{q.correct_order.map((s, i) => <li key={i}>{s}</li>)}</ol> : null}
+      {q.correct_order.length > 0 ? <ol className="grid list-decimal gap-1 ps-5" dir="auto">{q.correct_order.map((s, i) => <li key={i}>{s}</li>)}</ol> : null}
       </div>
       <p className="text-sm text-ink-soft">{r.feedback}<span dir="auto">{q.feedback}</span></p>
     </div>
@@ -144,6 +150,11 @@ function SourceClauses({ item, clauses, t }: { item: TrainingItem; clauses: Clau
 
 async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
   const r = t.admin.review;
+  const lang = await getLang();
+  // Audit times in the UI locale and the app's time zone; Gregorian with Latin digits, like the rest of the UI.
+  const timeFormat = new Intl.DateTimeFormat(lang === "ar" ? "ar-SA" : "en", {
+    timeZone: "Asia/Riyadh", calendar: "gregory", numberingSystem: "latn", dateStyle: "medium", timeStyle: "medium",
+  });
   const item = await getItem(itemId);
   const [clauses, events, pkg] = await Promise.all([listClauses(item.documentId, item.versionId), listItemEvents(item.id), getPackage(item.packageId)]);
   const reviewable = item.status === "draft" || item.status === "verified" || item.status === "approved";
@@ -195,10 +206,10 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
         <ol className="grid gap-1 text-sm">
           {events.map((e, i) => (
             <li key={i} className="flex flex-wrap gap-x-3 text-ink-soft">
-              <span className="num" dir="ltr">{e.createdAt.toISOString().slice(0, 19).replace("T", " ")}</span>
-              <span className="text-ink">{e.actor}</span>
-              <span>{e.action}</span>
-              <span className="num" dir="ltr">{e.fromStatus ?? "∅"} → {e.toStatus}</span>
+              <span><NumText text={timeFormat.format(e.createdAt)} /></span>
+              <span className="text-ink"><bdi>{actorLabel(e.actor, r.actor)}</bdi></span>
+              <span>{r.action[e.action]}</span>
+              <span>{e.fromStatus === null ? r.noStatus : t.labels.status[e.fromStatus]} {t.reasons.arrow} {t.labels.status[e.toStatus]}</span>
               <span><NumText text={t.common.upload(uploadNumber(e.versionId))} /></span>
               {e.note !== "" ? <span dir="auto">{e.note}</span> : null}
             </li>

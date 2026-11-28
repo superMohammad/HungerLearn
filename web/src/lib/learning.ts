@@ -4,6 +4,7 @@ import { composeScreen, lessonScreen, nextStepForLayout, preferredLayout, skipsL
 import { sql } from "@/lib/db";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
+import { joinOrderedSteps } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
 import type { Confidence, HlDocument, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
@@ -127,7 +128,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
 export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };
 
 function correctAnswerText(q: QuestionPayload): string {
-  if (q.format === "order_steps") return q.correct_order.join(" ← ");
+  if (q.format === "order_steps") return joinOrderedSteps(q.correct_order);
   return q.options.filter((o) => o.correct).map((o) => o.text).join("، ");
 }
 

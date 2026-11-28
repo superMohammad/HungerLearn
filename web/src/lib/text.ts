@@ -1,4 +1,4 @@
-/** Pure text helpers shared by verification (no I/O). */
+/** Pure text helpers (no I/O): verification folding and display direction. */
 
 const TASHKEEL = /[ؐ-ًؚ-ٰٟۖ-ۭ]/g;
 const TATWEEL = /ـ/g;
@@ -34,4 +34,26 @@ export function normalizeText(text: string): string {
 export function quoteInClause(quote: string, clauseQuote: string): boolean {
   const q = normalizeText(quote);
   return q.length >= 3 && normalizeText(clauseQuote).includes(q);
+}
+
+const RTL_SCRIPT = /\p{Script=Arabic}|\p{Script=Hebrew}/u;
+const LETTER = /\p{L}/u;
+
+/**
+ * Direction of a text by its first strong character (the first letter), like the `dir="auto"` heuristic:
+ * Arabic or Hebrew script → rtl, any other letter → ltr. Digits, punctuation and marks are skipped; text
+ * with no letter defaults to ltr. Used to pick a content-direction arrow regardless of the UI language.
+ */
+export function textDirection(text: string): "rtl" | "ltr" {
+  for (const ch of text) {
+    if (!LETTER.test(ch)) continue;
+    return RTL_SCRIPT.test(ch) ? "rtl" : "ltr";
+  }
+  return "ltr";
+}
+
+/** Joins ordered steps with an arrow that follows the content's direction: ← for RTL content, → for LTR. */
+export function joinOrderedSteps(steps: readonly string[]): string {
+  const arrow = textDirection(steps.join(" ")) === "rtl" ? "←" : "→";
+  return steps.join(` ${arrow} `);
 }

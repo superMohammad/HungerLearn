@@ -62,7 +62,7 @@ before(async () => {
     MEDIA_OUT_DIR: "unused",
     UPLOAD_DIR: "unused",
     TRAINING_PROMPT_PATH: path.join(REPO, "hunger-learn-training-generator-prompt.md"),
-    OLLAMA_URL: "unused",
+    LLM_CONCURRENCY: "1",
     DEMO_PASSWORD: "test-password",
   });
   appEnvSet = true;

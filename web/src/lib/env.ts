@@ -1,4 +1,5 @@
 import "server-only";
+import { parseConcurrency } from "@/lib/concurrency";
 import { parseLlmPrices, type LlmPrices } from "@/lib/prices";
 
 /** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
@@ -12,6 +13,8 @@ export type ServerEnv = {
   llmReasoningEffort: string;
   /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel. */
   llmPrices: LlmPrices;
+  /** LLM_CONCURRENCY: LLM requests in flight across the app; 1 for a local server, more for a hosted API. */
+  llmConcurrency: number;
   docprocDir: string;
   docprocBin: string;
   mediaDir: string;
@@ -20,8 +23,6 @@ export type ServerEnv = {
   uploadDir: string;
   /** hunger-learn-training-generator-prompt.md: the Stage 2 system prompt, used verbatim. */
   trainingPromptPath: string;
-  /** Ollama server; its models are unloaded before GPU video renders. */
-  ollamaUrl: string;
   /** Shared password of the seeded demo accounts, shown on the sign-in page of this local MVP. */
   demoPassword: string;
 };
@@ -44,6 +45,7 @@ export function serverEnv(): ServerEnv {
     llmApiKey: required("LLM_API_KEY"),
     llmReasoningEffort: required("LLM_REASONING_EFFORT"),
     llmPrices: parseLlmPrices(required("LLM_PRICES_USD_PER_MTOK"), llmModel),
+    llmConcurrency: parseConcurrency(required("LLM_CONCURRENCY"), "LLM_CONCURRENCY"),
     docprocDir: required("DOCPROC_DIR"),
     docprocBin: required("DOCPROC_BIN"),
     mediaDir: required("MEDIA_DIR"),
@@ -51,7 +53,6 @@ export function serverEnv(): ServerEnv {
     mediaOutDir: required("MEDIA_OUT_DIR"),
     uploadDir: required("UPLOAD_DIR"),
     trainingPromptPath: required("TRAINING_PROMPT_PATH"),
-    ollamaUrl: required("OLLAMA_URL"),
     demoPassword: required("DEMO_PASSWORD"),
   };
 }

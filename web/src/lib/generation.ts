@@ -309,26 +309,40 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
 
 async function verifyPackage(doc: HlDocument, versionId: string, out: GeneratorOutput, clauses: Clause[], library: LibraryClip[]): Promise<ResolvedItem[]> {
   const { refs } = clauseRefs(clauses);
-  const lesson = await verifyLesson(doc, versionId, out, clauses, refs, library);
-  const items: ResolvedItem[] = lesson === null ? [] : [lesson];
   const repeated = repeatedExamFormats(out.practice.map((q) => q.format), out.exam.map((q) => q.format));
-  const groups: ["practice" | "exam", GenQuestionT[]][] = [["practice", out.practice], ["exam", out.exam]];
-  for (const [kind, questions] of groups) {
-    for (const [i, q] of questions.entries()) {
-      const { payload, flags, clause } = resolveQuestion(q, refs);
-      if (kind === "exam" && repeated.includes(q.format)) flags.push("exam_format_repeats_practice");
-      const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
-      const verdict = await judge(
-        doc,
-        versionId,
-        JSON.stringify({ question: payload.prompt, scene: payload.scene, correct: correct.length > 0 ? correct : payload.correct_order, feedback: payload.feedback }),
-        clause?.quote ?? clauses.map((c) => c.quote).join("\n"),
-      );
-      if (!verdict.supported) flags.push("judge_unsupported");
-      items.push({ kind, ordinal: i, stableId: clause?.stableId ?? clauses[0].stableId, quote: q.quote, payload, flags, judgeReason: verdict.reason });
-    }
-  }
-  return items;
+  const questions: { kind: "practice" | "exam"; ordinal: number; q: GenQuestionT }[] = [
+    ...out.practice.map((q, ordinal) => ({ kind: "practice" as const, ordinal, q })),
+    ...out.exam.map((q, ordinal) => ({ kind: "exam" as const, ordinal, q })),
+  ];
+  // Every judge call starts at once; LLM_CONCURRENCY (ai.ts) decides how many really run. Order is kept.
+  const [lesson, checked] = await Promise.all([
+    verifyLesson(doc, versionId, out, clauses, refs, library),
+    Promise.all(questions.map(({ kind, ordinal, q }) => verifyQuestion(doc, versionId, kind, ordinal, q, refs, clauses, repeated))),
+  ]);
+  return lesson === null ? checked : [lesson, ...checked];
+}
+
+async function verifyQuestion(
+  doc: HlDocument,
+  versionId: string,
+  kind: "practice" | "exam",
+  ordinal: number,
+  q: GenQuestionT,
+  refs: ReadonlyMap<string, Clause>,
+  clauses: Clause[],
+  repeated: readonly GenQuestionT["format"][],
+): Promise<ResolvedItem> {
+  const { payload, flags, clause } = resolveQuestion(q, refs);
+  if (kind === "exam" && repeated.includes(q.format)) flags.push("exam_format_repeats_practice");
+  const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
+  const verdict = await judge(
+    doc,
+    versionId,
+    JSON.stringify({ question: payload.prompt, scene: payload.scene, correct: correct.length > 0 ? correct : payload.correct_order, feedback: payload.feedback }),
+    clause?.quote ?? clauses.map((c) => c.quote).join("\n"),
+  );
+  if (!verdict.supported) flags.push("judge_unsupported");
+  return { kind, ordinal, stableId: clause?.stableId ?? clauses[0].stableId, quote: q.quote, payload, flags, judgeReason: verdict.reason };
 }
 
 export type GeneratedPackage = {

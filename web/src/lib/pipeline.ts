@@ -137,6 +137,21 @@ async function carryProcedures(doc: HlDocument, oldVersionId: string, newVersion
   }
 }
 
+/** Learners who had mastered or started a regenerated procedure get it back as needs_refresh, with what changed. */
+async function notifyChanged(doc: HlDocument, old: Procedure, next: Procedure, newVersionId: string, report: ComparisonReport): Promise<void> {
+  // Stored with the notification, so it is written in the document's language like the training itself.
+  const labels = DICTIONARIES[doc.language].reasons;
+  const lines = changeLines(report, new Set([...old.stableIds, ...next.stableIds]), labels);
+  const message = `${labels.update(old.title, newVersionId)}\n${lines.join("\n")}`;
+  const affected = await sql()<{ learner_id: string }[]>`
+    UPDATE mastery SET state = 'needs_refresh', version_id = ${newVersionId}, updated_at = now()
+    WHERE document_id = ${doc.documentId} AND procedure_key = ${old.procedureKey} AND state IN ('mastered', 'in_progress')
+    RETURNING learner_id`;
+  for (const r of affected) {
+    await sql()`INSERT INTO notifications (learner_id, document_id, version_id, message) VALUES (${r.learner_id}, ${doc.documentId}, ${newVersionId}, ${message})`;
+  }
+}
+
 async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersionId: string, report: ComparisonReport): Promise<void> {
   await carryProcedures(doc, oldVersionId, newVersionId);
   const status = clauseStatuses(report);
@@ -146,27 +161,20 @@ async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersion
     latestPackages(doc.documentId, oldVersionId),
   ]);
   const newByKey = new Map(newProcedures.map((p) => [p.procedureKey, p]));
-  for (const old of oldProcedures) {
-    const pkg = oldPackages.get(old.id);
-    const next = newByKey.get(old.procedureKey);
-    if (pkg === undefined || next === undefined) continue;
-    if (carriesOver(old, next, status)) {
-      await carryPackage(pkg, next);
-      continue;
-    }
-    await generatePackageFor(next.id, "");
-    // Stored with the notification, so it is written in the document's language like the training itself.
-    const labels = DICTIONARIES[doc.language].reasons;
-    const lines = changeLines(report, new Set([...old.stableIds, ...next.stableIds]), labels);
-    const message = `${labels.update(old.title, newVersionId)}\n${lines.join("\n")}`;
-    const affected = await sql()<{ learner_id: string }[]>`
-      UPDATE mastery SET state = 'needs_refresh', version_id = ${newVersionId}, updated_at = now()
-      WHERE document_id = ${doc.documentId} AND procedure_key = ${old.procedureKey} AND state IN ('mastered', 'in_progress')
-      RETURNING learner_id`;
-    for (const r of affected) {
-      await sql()`INSERT INTO notifications (learner_id, document_id, version_id, message) VALUES (${r.learner_id}, ${doc.documentId}, ${newVersionId}, ${message})`;
-    }
-  }
+  // Procedures are independent: all start at once and LLM_CONCURRENCY (ai.ts) caps the model calls.
+  await Promise.all(
+    oldProcedures.map(async (old) => {
+      const pkg = oldPackages.get(old.id);
+      const next = newByKey.get(old.procedureKey);
+      if (pkg === undefined || next === undefined) return;
+      if (carriesOver(old, next, status)) {
+        await carryPackage(pkg, next);
+        return;
+      }
+      await generatePackageFor(next.id, "");
+      await notifyChanged(doc, old, next, newVersionId, report);
+    }),
+  );
   await markOutdated(await listVersionItems(doc.documentId, oldVersionId), newVersionId);
 }
 

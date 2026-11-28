@@ -93,12 +93,112 @@ test.describe("F02 sign-in, guards and sign-out", () => {
     await expect(page).toHaveURL(/\/signin$/);
   });
 
+  for (const { lang } of LANGS) {
+  row(`the sign-in page lists no ready-made accounts and never sends the demo password (${lang})`, async (page) => {
+    await useLanguage(page, lang);
+    const response = await page.goto("/signin");
+    const html = (await response?.text()) ?? "";
+    expect(html).not.toContain(demoPassword());
+    expect(html).not.toContain("@hungerlearn.test");
+    await expect(page.locator('input[name="email"]')).toBeVisible();
+  });
+
+  row(`sign-up needs the name in English; an Arabic-only name is refused and the form keeps it (${lang})`, async (page) => {
+    await useLanguage(page, lang);
+    await page.goto("/signup");
+    await page.locator('label:has(input[name="role"][value="courier"])').click();
+    await page.locator('input[name="nameEn"]').fill("فهد العتيبي");
+    await page.locator('select[name="branch"]').selectOption({ index: 1 });
+    await page.locator('input[name="email"]').fill(`verify-${Date.now()}@verify.hungerlearn.test`);
+    await page.locator('input[name="password"]').fill("a-long-enough-password");
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator("#name-en-error")).toHaveText(DICTIONARIES[lang].auth.errors.nameEnglish);
+    await expect(page.locator('input[name="nameEn"]')).toHaveValue("فهد العتيبي");
+    await expect(page).toHaveURL(/\/signup$/);
+  });
+  }
+
+  row("a learner signs up with an English and an Arabic name; each UI language shows its name", async (page) => {
+    await useLanguage(page, "en");
+    await page.goto("/signup");
+    await page.locator('label:has(input[name="role"][value="courier"])').click();
+    await page.locator('input[name="nameEn"]').fill("Verify Learner");
+    await page.locator('input[name="nameAr"]').fill("متعلم التحقق");
+    await page.locator('select[name="branch"]').selectOption({ index: 1 });
+    await page.locator('input[name="email"]').fill(`verify-${Date.now()}@verify.hungerlearn.test`);
+    await page.locator('input[name="password"]').fill("a-long-enough-password");
+    await page.locator('form button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/learn$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Verify Learner");
+    await useLanguage(page, "ar");
+    await page.goto("/learn");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("متعلم التحقق");
+  });
+
   row("anonymous visitors are sent to sign-in", async (page) => {
     for (const path of ["/admin", "/admin/review", "/admin/readiness", "/admin/scoreboard", "/learn"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/signin$/);
     }
   });
+});
+
+test.describe("F03 upload: expected failures are one short translated sentence", () => {
+  for (const { lang, dir } of LANGS) {
+    row(`a wrong file type is refused inline, before anything is saved (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      // Scoped to the upload form: the header has its own submit (sign-out) and Next adds a route-announcer alert.
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload message");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-message-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "notes.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileType);
+      await expect(page).toHaveURL(/\/admin$/);
+      await expect(page.locator("html")).toHaveAttribute("dir", dir);
+      // An expected error keeps the admin's input: no React 19 form-action reset.
+      await expect(form.locator('input[name="title"]')).toHaveValue("Verify upload message");
+      await expect(form.locator('input[name="documentId"]')).toHaveValue(`verify-upload-message-${lang}`);
+      // Nothing was saved: a fresh /admin does not list the rejected document.
+      await page.goto("/admin");
+      await expect(page.getByText(`verify-upload-message-${lang}`)).toHaveCount(0);
+    });
+
+    row(`a 5 MB file reaches the upload action and gets the form's own answer (${lang})`, async (page) => {
+      // Over Next's default 1 MB server-action body limit; a title over 200 characters makes the action answer
+      // with its "fields" key instead of saving, so nothing is uploaded or processed.
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("x".repeat(201));
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.fields, { timeout: 30_000 });
+    });
+
+    row(`a file over 20 MB is refused before it is sent (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload size");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(25 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileSize);
+    });
+
+    row(`an unknown page shows the translated not-found message (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      const response = await page.goto(`/${lang}/no-such-page`);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByText(DICTIONARIES[lang].errors.notFound)).toBeVisible();
+    });
+  }
 });
 
 test.describe("F08 scoreboard page", () => {

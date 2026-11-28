@@ -4,16 +4,17 @@ import { composeScreen, lessonScreen, nextStepForLayout, preferredLayout, skipsL
 import { sql } from "@/lib/db";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
+import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
-import type { Confidence, HlDocument, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
+import type { Confidence, HlDocument, Language, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
 
-export type ProcedureProgress = { documentId: string; documentTitle: string; procedureKey: string; title: string; state: MasteryState };
+export type ProcedureProgress = { documentId: string; documentTitle: string; documentLanguage: Language; procedureKey: string; title: string; titleTranslation: string | null; state: MasteryState };
 
 /** Procedures with published training for the learner's role, in the current version of each document. */
 export async function learnerProgress(learner: Learner): Promise<ProcedureProgress[]> {
-  const rows = await sql()<{ document_id: string; document_title: string; procedure_key: string; title: string; state: MasteryState | null }[]>`
-    SELECT d.document_id, d.title AS document_title, p.procedure_key, p.title, m.state
+  const rows = await sql()<{ document_id: string; document_title: string; language: Language; procedure_key: string; title: string; title_translation: string | null; state: MasteryState | null }[]>`
+    SELECT d.document_id, d.title AS document_title, d.language, p.procedure_key, p.title, p.title_translation, m.state
     FROM hl_documents d
     JOIN procedures p ON p.document_id = d.document_id AND p.version_id = d.current_version_id
     LEFT JOIN mastery m ON m.learner_id = ${learner.learnerId} AND m.document_id = d.document_id AND m.procedure_key = p.procedure_key
@@ -21,7 +22,10 @@ export async function learnerProgress(learner: Learner): Promise<ProcedureProgre
       AND EXISTS (SELECT 1 FROM training_items i WHERE i.document_id = p.document_id AND i.version_id = p.version_id
                     AND i.procedure_key = p.procedure_key AND i.status = 'published')
     ORDER BY d.created_at, p.ordinal`;
-  return rows.map((r) => ({ documentId: r.document_id, documentTitle: r.document_title, procedureKey: r.procedure_key, title: r.title, state: r.state ?? "not_started" }));
+  return rows.map((r) => ({
+    documentId: r.document_id, documentTitle: r.document_title, documentLanguage: r.language, procedureKey: r.procedure_key,
+    title: r.title, titleTranslation: r.title_translation, state: r.state ?? "not_started",
+  }));
 }
 
 /**
@@ -39,9 +43,9 @@ export async function listAttempts(learnerId: string, documentId: string, versio
 
 /** `changesAvailable`: the learner is being re-checked and has a "What changed" lesson (reachable with ?changes=1). */
 export type LearnScreen =
-  | { kind: "screen"; spec: ScreenSpec; title: string; changesAvailable: boolean }
-  | { kind: "mastered"; title: string }
-  | { kind: "empty"; title: string };
+  | { kind: "screen"; spec: ScreenSpec; title: string; titleTranslation: string | null; changesAvailable: boolean }
+  | { kind: "mastered"; title: string; titleTranslation: string | null }
+  | { kind: "empty"; title: string; titleTranslation: string | null };
 
 /**
  * Composes the learner's next screen for one procedure. Mode "lesson" shows the lesson; "questions"
@@ -91,12 +95,12 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   ]);
   const lesson = items.find((i): i is LessonItem => i.kind === "lesson");
   const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
-  if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title };
+  if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   const refreshing = stored !== null && stored.state === "needs_refresh" && uploadNumber(versionId) >= uploadNumber(stored.versionId);
   const changes = refreshing ? await whatChanged(doc, procedureKey, procedure.title, stored.versionId, versionId) : null;
   const changesAvailable = changes !== null;
   if (changes !== null && (mode === "changes" || (mode === "auto" && attempts.length === 0))) {
-    return { kind: "screen", spec: changes, title: procedure.title, changesAvailable };
+    return { kind: "screen", spec: changes, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
   if (mode === "changes") mode = "auto";
   const video = lesson === undefined ? null : await getLessonVideo(lesson.id);
@@ -106,7 +110,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   // Courier on a phone sees the lesson video on every question screen, so "auto" skips the separate lesson.
   const layout = preferredLayout(learner.role, learner.device);
   if (lessonSpec !== null && (mode === "lesson" || (mode === "auto" && attempts.length === 0 && !skipsLessonInAuto(layout, ready, questions.length)))) {
-    return { kind: "screen", spec: lessonSpec, title: procedure.title, changesAvailable };
+    return { kind: "screen", spec: lessonSpec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
 
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
@@ -117,18 +121,18 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     questions.filter((q) => q.kind === "exam").map(asStep),
     attempts,
   );
-  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title };
+  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
   const q = questions.find((x) => x.id === step.itemId) as QuestionItem;
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
-  return { kind: "screen", spec, title: procedure.title, changesAvailable };
+  return { kind: "screen", spec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
 }
 
 export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };
 
 function correctAnswerText(q: QuestionPayload): string {
-  if (q.format === "order_steps") return q.correct_order.join(" ← ");
-  return q.options.filter((o) => o.correct).map((o) => o.text).join("، ");
+  if (q.format === "order_steps") return joinOrderedSteps(q.correct_order);
+  return joinOptionTexts(q.options.filter((o) => o.correct).map((o) => o.text));
 }
 
 async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionItem> {
@@ -213,12 +217,4 @@ export async function flagAffectedLearners(documentId: string, procedureKey: str
     }
     return rows.map((r) => r.learner_id);
   });
-}
-
-export type Notification = { id: number; documentId: string; versionId: string; message: string; createdAt: Date };
-
-export async function listNotifications(learnerId: string): Promise<Notification[]> {
-  const rows = await sql()<{ id: number; document_id: string; version_id: string; message: string; created_at: Date }[]>`
-    SELECT id, document_id, version_id, message, created_at FROM notifications WHERE learner_id = ${learnerId} ORDER BY created_at DESC LIMIT 5`;
-  return rows.map((r) => ({ id: r.id, documentId: r.document_id, versionId: r.version_id, message: r.message, createdAt: r.created_at }));
 }

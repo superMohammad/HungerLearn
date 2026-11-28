@@ -7,6 +7,7 @@ import { serverEnv } from "@/lib/env";
 import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
 import { quoteInClause } from "@/lib/text";
+import { checkTitleTranslations, translationTarget } from "@/lib/title-translation";
 import type {
   Clause,
   HlDocument,
@@ -74,6 +75,39 @@ export async function groupProcedures(doc: HlDocument, versionId: string, clause
 export async function nameProcedure(doc: HlDocument, versionId: string, clauses: Clause[]): Promise<{ title: string; steps: string[] }> {
   const [named] = await nameGroups(doc, versionId, [clauses]);
   return { title: named.title, steps: named.steps };
+}
+
+const TitleTranslationSchema = z.object({ translations: z.array(z.object({ procedure_id: z.string(), title: z.string() })) });
+const TITLES_PROMPT_VERSION = "procedure-titles-v1";
+
+/**
+ * Translates a version's procedure titles into the other UI language in one LLM call (title-translation.ts checks
+ * the answer; invalid answers are retried, then the last error is raised). Returns procedure id → translated title.
+ */
+export async function translateProcedureTitles(doc: HlDocument, versionId: string, procedures: readonly { id: string; title: string }[]): Promise<Map<string, string>> {
+  const target = translationTarget(doc.language);
+  const targetName = target === "ar" ? "Arabic" : "English";
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
+    const out = await generateStructured({
+      purpose: "understand.translate_titles",
+      promptVersion: TITLES_PROMPT_VERSION,
+      scope: { documentId: doc.documentId, versionId },
+      schema: TitleTranslationSchema,
+      system: `Translate each procedure title of a work manual from ${languageName(doc)} into ${targetName}, for every procedure_id.
+Keep the meaning exactly; 2 to 6 words; no numbers, no ids, no quotes. ${target === "ar"
+  ? "Write natural professional Saudi Arabic as in a native operations manual (for example \"تأخر تجهيز الطلب\"), never word by word."
+  : "Write plain, natural English as in an operations manual (for example \"Order not ready at pickup\")."}`,
+      prompt: JSON.stringify({ document_title: doc.title, procedures: procedures.map((p) => ({ procedure_id: p.id, title: p.title })), previous_attempt_error: lastError instanceof Error ? lastError.message : null }),
+    });
+    try {
+      return checkTitleTranslations(procedures.map((p) => p.id), target, out.translations);
+    } catch (error) {
+      lastError = error;
+      console.warn("title translation invalid, retrying", { documentId: doc.documentId, versionId, attempt, error: String(error) });
+    }
+  }
+  throw new Error(`Could not translate the procedure titles of ${doc.documentId} ${versionId} after ${NAMING_ATTEMPTS} attempts`, { cause: lastError });
 }
 
 /** The LLM writes a title and steps for each group of clauses; invalid answers are retried. */

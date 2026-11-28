@@ -1,21 +1,24 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { generateProcedureAction, publishAction, uploadNewVersion } from "@/app/actions";
+import { generateProcedureAction, publishAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ensureAdmin } from "@/components/guard";
 import { Card, CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
 import { reasonLabel } from "@/lib/reasons";
 import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
 import type { Dict } from "@/lib/i18n";
-import { getDict } from "@/lib/i18n-server";
+import { TitleTranslation } from "@/components/title-translation";
+import { getDict, getLang } from "@/lib/i18n-server";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
+import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
-  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update };
+  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update, translate: labels.translate };
   return fixed[step] ?? step;
 }
 
@@ -35,7 +38,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const { id: documentId } = await params;
   await connection();
   await ensureAdmin();
-  const [doc, t] = await Promise.all([getDocument(documentId), getDict()]);
+  const [doc, t, lang] = await Promise.all([getDocument(documentId), getDict(), getLang()]);
   const d = t.admin.doc;
   const [versions, jobs] = await Promise.all([listVersions(documentId), listJobs(documentId)]);
   const running = jobs.some((j) => j.status === "running");
@@ -55,14 +58,13 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const generatingTitles = new Set(jobs.filter((j) => j.status === "running" && j.step.startsWith("generate:")).map((j) => j.step.slice(9)));
   const approved = items.filter((i) => i.status === "approved").length;
   const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
-  const upload = uploadNewVersion.bind(null, documentId);
   const isV2 = report !== null && report.old_version_id !== null;
 
   return (
     <>
       <AutoRefresh active={running} intervalMs={4000} />
       <PageHeader eyebrow={`${t.labels.role[doc.role]} · ${t.labels.language[doc.language]}`} title={doc.title}>
-        <span className="num">{documentId}</span> · {versionId === null ? "…" : <NumText text={d.uploads(uploadNumber(versionId), versions.length)} />}
+        <bdi className="num">{documentId}</bdi> · {versionId === null ? "…" : <NumText text={d.uploads(uploadNumber(versionId), versions.length)} />}
       </PageHeader>
 
       <div className="mb-8 grid gap-6 lg:grid-cols-[1fr_360px]">
@@ -78,7 +80,15 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {j.status === "failed" ? <WarnIcon /> : j.status === "done" ? <CheckIcon /> : null}
                   {t.labels.job[j.status]}
                 </Pill>
-                {j.error !== "" ? <code className="block w-full overflow-x-auto rounded-xl bg-ember-bg p-2 text-xs text-ember" dir="ltr">{j.error.slice(0, 600)}</code> : null}
+                {j.error !== "" ? (
+                  <div className="w-full rounded-xl bg-ember-bg p-2 text-sm text-ember">
+                    <p>{t.errors.pipeline}</p>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+                      <code className="mt-1 block overflow-x-auto whitespace-pre-wrap text-xs" dir="ltr">{j.error.slice(0, 600)}</code>
+                    </details>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -95,15 +105,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
               </button>
             </form>
           ) : null}
-          <form action={upload} className="mt-5 border-t border-line pt-4">
-            <label className="block text-sm font-medium">
-              {d.newVersion(versions.length + 1)}
-              <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className="mt-1 w-full text-sm file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1" />
-            </label>
-            <button type="submit" disabled={running} className="mt-3 min-h-11 w-full cursor-pointer rounded-2xl border border-brand font-bold text-brand hover:bg-surface-2 disabled:opacity-50">
-              {d.compare}
-            </button>
-          </form>
+          <NewVersionForm key={versions.length} documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
       </div>
 
@@ -141,7 +143,10 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
             <li key={p.id} className="rounded-3xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="num text-ink-soft">#{p.ordinal + 1}</span>
-                <h3 className="text-lg font-bold"><span dir="auto">{p.title}</span></h3>
+                <h3 className="text-lg font-bold">
+                  <span dir="auto">{p.title}</span>
+                  <TitleTranslation translation={p.titleTranslation} documentLanguage={doc.language} uiLanguage={lang} className="ms-2 text-sm font-normal text-ink-soft" />
+                </h3>
                 {pkg !== undefined ? (
                   <Pill tone={pkg.status === "ok" ? "brand" : pkg.status === "needs_human" ? "warn" : "neutral"}>
                     {pkg.status === "needs_human" ? <WarnIcon /> : null}
@@ -194,7 +199,12 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {pkg.skipReason !== null ? <p className="text-sm text-ink-soft" dir="auto">{pkg.skipReason}</p> : null}
                   <div className="flex flex-wrap gap-2">{pkgItems.map((i) => <ItemChip key={i.id} item={i} t={t} />)}</div>
                   {pkg.flags.map((f, i) => (
-                    <p key={i} className="flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember"><WarnIcon /><span dir="auto">{f.type}: {f.note}</span></p>
+                    <p key={i} className="flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember">
+                      <WarnIcon />
+                      <span className="font-semibold" title={f.type}>{flagLabel(t, f.type)}</span>
+                      {isKnownFlag(t, f.type) ? null : <code dir="ltr" className="text-xs font-normal text-ink-soft">{f.type}</code>}
+                      <span dir="auto">{f.note}</span>
+                    </p>
                   ))}
                   {pkg.resourceRequests.map((r, i) => (
                     <p key={i} className="rounded-xl bg-surface-2 p-2 text-sm">

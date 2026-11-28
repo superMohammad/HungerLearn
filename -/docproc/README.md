@@ -46,6 +46,18 @@ pip install -e ".[st]"
 
 Vectors are computed in batches of `DOCPROC_EMBEDDING_BATCH_SIZE` (default 4) and stored per `(model, content_hash)`. An unchanged or moved clause is never re-embedded.
 
+### Hosted APIs instead of local models (optional)
+
+Each step has its own switch in `.env`; the local value stays the default, and setting it back restores the local model.
+
+| Step | Switch | Hosted settings |
+|---|---|---|
+| Clause extraction + change judge | `DOCPROC_LLM=openai_compat` or `anthropic` | see the next section; `DOCPROC_LLM_CONCURRENCY` sections in parallel |
+| Embeddings | `DOCPROC_EMBEDDINGS=openai_compat` | `DOCPROC_EMBEDDING_BASE_URL`, `_MODEL`, `_API_KEY`; `DOCPROC_EMBEDDING_DIM` is sent as `dimensions` |
+| OCR of scans | `DOCPROC_OCR=openai_compat_vision` | `DOCPROC_OCR_BASE_URL`, `_MODEL`, `_API_KEY`; `DOCPROC_OCR_CONCURRENCY` pages in parallel |
+
+A missing hosted setting fails at start-up and names the variable. Failed calls are retried with a warning (`DOCPROC_LLM_MAX_RETRIES`, backoff `DOCPROC_API_BACKOFF_S`), then raised with the status and response body; an OCR page that still fails is an `ocr_failed` issue, as with Ovis. Results are collected in input order, so concurrency never changes the output.
+
 ### Real clause-extraction LLM
 
 ```powershell
@@ -87,7 +99,7 @@ docproc process .\scan.pdf --doc leave-policy --version 2025-09 --ocr-json .\ocr
 How OCR works:
 - The runner OCRs **one page at a time** with OvisOCR3. It uses vLLM as on the model card, with a Transformers fallback.
 - If a page fails, the runner writes `{"status": "failed"}` for that page.
-- Locally, OCR sits behind a replaceable adapter: `docproc.ocr.OCRAdapter`, with implementations `json_import`, `ovis`, and `null`.
+- Locally, OCR sits behind a replaceable adapter: `docproc.ocr.OCRAdapter`, with implementations `json_import`, `ovis`, `openai_compat_vision` (hosted), and `null`.
 - The MX130 (2 GB) cannot comfortably hold OvisOCR3 next to the display, so use `json_import`. On a machine with a bigger CUDA GPU, `DOCPROC_OCR=ovis` OCRs scans in-process, also for web uploads and `docproc eval --real` (see `AGENTS.md`).
 
 ### PostgreSQL + pgvector (team integration)
@@ -112,9 +124,9 @@ docproc/
     models.py              Pydantic: LLM output schema + team JSON contract
     normalize.py           light AR/EN normalization, content hash, numbers/negation/modality, RTL repair
     loaders/               pdf.py (PyMuPDF probe + render), docx.py (Mammoth), text_blocks.py
-    ocr/                   base.py (adapter), json_import.py, ovis.py, null.py
+    ocr/                   base.py (adapter + shared prompt), json_import.py, ovis.py, openai_vision.py, null.py
     llm/                   base.py (prompt + validation), fixture.py, openai_compat.py, anthropic.py
-    embeddings/            Ollama bge-m3 | sentence-transformers BAAI/bge-m3 CPU | fixture
+    embeddings/            Ollama bge-m3 | sentence-transformers BAAI/bge-m3 CPU | EmbeddingGemma | hosted openai_compat | fixture
     storage/               base.py (shared SQL), sqlite.py, postgres.py, schema_*.sql
     matching.py            matching stages shared by every backend
     graphs/understand.py   Workflow 1 (LangGraph StateGraph)
@@ -133,7 +145,7 @@ docproc/
 |---|---|
 | `load_input` | Checks the file, document ID, and version ID, and detects PDF, DOCX, or image. |
 | `parse_native` | **PDF:** reads each page's text layer with PyMuPDF. A page is flagged for OCR if it has too few characters, broken encoding, or private-use glyphs. Right-to-left text is put in logical order. On a mostly-Arabic page, every mostly-Arabic block drawn right to left (as browsers and office exporters print it) is rebuilt from glyph positions (`loaders/pdf_bidi.py`: rows, runs ordered right to left, digits and Latin left to right per the Unicode bidi rules W2, W5, W7 and N1, ligatures and marks put back with their letters, spaces from real gaps), from a reading with ActualText off; on other pages only a block that is not a left-to-right paragraph quoting Arabic is. Arabic laid out left to right with reversed letters is reversed back (`normalize.repair_arabic_order`) and recorded as a `reading_order_repaired` issue. Pages without a right-to-left block read exactly as the PDF stream gives them. **DOCX:** Mammoth yields headings (with level) and paragraphs in order. **Image:** becomes OCR page 1, keyed by its filename. |
-| `ocr_pages` | Sends flagged pages through the OCR adapter, one at a time. A failure goes into `failed_pages` plus an `ocr_failed` issue. It never crashes the run. |
+| `ocr_pages` | Sends flagged pages through the OCR adapter, `DOCPROC_OCR_CONCURRENCY` at a time (default 1), results in page order. A failure goes into `failed_pages` plus an `ocr_failed` issue. It never crashes the run. |
 | `segment_sections` | Builds sections from the heading hierarchy. Each section keeps its heading path, which is the evidence for inherited audiences. |
 | `extract_clauses` | Calls the configured extractor **per section**, which keeps prompts small. The output is validated against `ClauseDraft`: quote, statement, steps, audiences (`owner`/`employee`/`partner`/`unspecified`), audience source/evidence, clause number, heading. |
 | `validate_clauses` | Finds every quote in the extracted text, after normalization, and **stores the exact source span**, so Arabic wording and digits are preserved. A hallucinated quote becomes `quote_not_found`. An inherited audience must be backed by a heading; otherwise it is downgraded and flagged. Duplicates are flagged too. |

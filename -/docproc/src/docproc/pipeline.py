@@ -51,6 +51,7 @@ class App:
                work_dir: str | Path = "data/pages") -> dict:
         graph = build_understand_graph(UnderstandDeps(
             repo=self.repo, extractor=self.extractor, ocr=ocr or self._ocr or make_ocr(self.settings),
+            llm_concurrency=self.settings.llm_concurrency, ocr_concurrency=self.settings.ocr_concurrency,
             work_dir=Path(work_dir), min_page_chars=self.settings.min_page_chars,
             min_letter_ratio=self.settings.min_letter_ratio,
         ))

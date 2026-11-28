@@ -12,8 +12,7 @@ export function Logo({ size }: { size: "sm" | "lg" }) {
   const width = Math.round((height * 448) / 184);
   return (
     <span className="inline-flex">
-      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block dark:hidden" />
-      <Image src="/brand/hungerlearn-logo-light.png" alt="HungerLearn" width={width} height={height} className="hidden dark:block" />
+      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block" />
     </span>
   );
 }

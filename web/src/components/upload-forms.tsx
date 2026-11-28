@@ -1,0 +1,88 @@
+"use client";
+
+import { useActionState } from "react";
+import { uploadNewDocument, uploadNewVersion, type UploadState } from "@/app/actions";
+import { useDict } from "@/components/i18n-provider";
+import { LANGUAGES, ROLES } from "@/lib/types";
+import { uploadErrorMessage } from "@/lib/user-messages";
+
+const IDLE: UploadState = { error: null };
+
+const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
+
+function UploadError({ error }: { error: UploadState["error"] }) {
+  const t = useDict();
+  return error === null ? null : (
+    <p role="alert" className="rounded-2xl bg-ember-bg p-3 text-sm font-medium text-ember">{uploadErrorMessage(t, error)}</p>
+  );
+}
+
+/** Upload a new manual: expected failures (fields, file) show inline and the button shows progress. */
+export function NewDocumentForm() {
+  const t = useDict();
+  const d = t.admin.docs;
+  const [state, action, pending] = useActionState(uploadNewDocument, IDLE);
+  return (
+    <form action={action} className="mt-4 grid gap-4">
+      <label className="block text-sm font-medium">
+        {d.docTitle}
+        <input name="title" required minLength={3} dir="auto" className={field} placeholder={d.docTitlePlaceholder} />
+      </label>
+      <label className="block text-sm font-medium">
+        {d.docId}
+        <input name="documentId" required pattern="[a-z0-9][a-z0-9\-]{2,60}" dir="ltr" className={`${field} num`} placeholder="courier-pickup-wait" />
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block text-sm font-medium">
+          {d.role}
+          <select name="role" className={field} defaultValue="courier">
+            {ROLES.map((r) => <option key={r} value={r}>{t.labels.role[r]}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm font-medium">
+          {d.language}
+          <select name="language" className={field} defaultValue="ar">
+            {LANGUAGES.map((lang) => <option key={lang} value={lang}>{t.labels.language[lang]}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="block text-sm font-medium">
+        {d.partnerType}
+        <select name="partnerType" className={field} defaultValue="restaurant">
+          <option value="restaurant">{t.labels.partnerType.restaurant}</option>
+          <option value="cafe">{t.labels.partnerType.cafe}</option>
+        </select>
+      </label>
+      <label className="block text-sm font-medium">
+        {d.file}
+        <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className={`${field} file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1`} />
+        <span className="mt-1 block text-xs text-ink-soft">{d.fileHint}</span>
+      </label>
+      <UploadError error={state.error} />
+      <button type="submit" disabled={pending} aria-busy={pending} className="min-h-12 cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-wait disabled:opacity-70">
+        {pending ? t.common.uploading : d.submit}
+      </button>
+    </form>
+  );
+}
+
+/** Upload the next version of an existing manual from its page. */
+export function NewVersionForm({ documentId, running, nextUploadNumber }: { documentId: string; running: boolean; nextUploadNumber: number }) {
+  const t = useDict();
+  const d = t.admin.doc;
+  const [state, action, pending] = useActionState(uploadNewVersion.bind(null, documentId), IDLE);
+  return (
+    <form action={action} className="mt-5 border-t border-line pt-4">
+      <label className="block text-sm font-medium">
+        {d.newVersion(nextUploadNumber)}
+        <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className="mt-1 w-full text-sm file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1" />
+      </label>
+      <div className="mt-3 grid gap-3">
+        <UploadError error={state.error} />
+        <button type="submit" disabled={running || pending} aria-busy={pending} className="min-h-11 w-full cursor-pointer rounded-2xl border border-brand font-bold text-brand hover:bg-surface-2 disabled:opacity-50">
+          {pending ? t.common.uploading : d.compare}
+        </button>
+      </div>
+    </form>
+  );
+}

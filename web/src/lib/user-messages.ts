@@ -1,0 +1,38 @@
+import type { Dict } from "@/lib/i18n";
+
+/**
+ * Pure mapping from expected failure codes to dictionary keys, shared by server actions and the
+ * forms that show them. Expected failures travel as keys end to end; only unexpected errors throw,
+ * and the server action that catches one logs it with structured fields before returning a key.
+ * No DB, no server-only: client components import this too.
+ */
+
+/** Expected upload failures: keys under `errors.upload`, plus the shared `errors.fields`. */
+export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "fields";
+/** Expected review failures: keys under `errors.review`, plus the shared `errors.fields`. */
+export type ReviewErrorKey = "status" | "flags" | "lessonEdit" | "optionCount" | "clauseMissing" | "fields";
+
+export const ACCEPTED_EXTENSIONS: ReadonlySet<string> = new Set([".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"]);
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+/** Which expected upload failure this file has, or null when it is acceptable. */
+export function uploadFileError(fileName: string, sizeBytes: number): UploadErrorKey | null {
+  const dot = fileName.lastIndexOf(".");
+  const ext = dot <= 0 ? "" : fileName.slice(dot).toLowerCase();
+  if (!ACCEPTED_EXTENSIONS.has(ext)) return "fileType";
+  if (sizeBytes === 0 || sizeBytes > MAX_UPLOAD_BYTES) return "fileSize";
+  return null;
+}
+
+/** The flag's label in the UI language; an unknown flag code gets the generic reviewer label. */
+export function flagLabel(t: Dict, flagType: string): string {
+  return t.admin.review.flag[flagType] ?? t.errors.unknownFlag;
+}
+
+export function uploadErrorMessage(t: Dict, key: UploadErrorKey): string {
+  return key === "fields" ? t.errors.fields : t.errors.upload[key];
+}
+
+export function reviewErrorMessage(t: Dict, key: ReviewErrorKey): string {
+  return key === "fields" ? t.errors.fields : t.errors.review[key];
+}

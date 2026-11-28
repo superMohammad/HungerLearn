@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { generateProcedureAction, publishAction, uploadNewVersion } from "@/app/actions";
+import { generateProcedureAction, publishAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ensureAdmin } from "@/components/guard";
 import { Card, CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
 import { reasonLabel } from "@/lib/reasons";
 import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
@@ -12,6 +13,7 @@ import type { Dict } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
+import { flagLabel } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
@@ -55,7 +57,6 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const generatingTitles = new Set(jobs.filter((j) => j.status === "running" && j.step.startsWith("generate:")).map((j) => j.step.slice(9)));
   const approved = items.filter((i) => i.status === "approved").length;
   const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
-  const upload = uploadNewVersion.bind(null, documentId);
   const isV2 = report !== null && report.old_version_id !== null;
 
   return (
@@ -78,7 +79,15 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {j.status === "failed" ? <WarnIcon /> : j.status === "done" ? <CheckIcon /> : null}
                   {t.labels.job[j.status]}
                 </Pill>
-                {j.error !== "" ? <code className="block w-full overflow-x-auto rounded-xl bg-ember-bg p-2 text-xs text-ember" dir="ltr">{j.error.slice(0, 600)}</code> : null}
+                {j.error !== "" ? (
+                  <div className="w-full rounded-xl bg-ember-bg p-2 text-sm text-ember">
+                    <p>{t.errors.pipeline}</p>
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+                      <code className="mt-1 block overflow-x-auto whitespace-pre-wrap text-xs" dir="ltr">{j.error.slice(0, 600)}</code>
+                    </details>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -95,15 +104,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
               </button>
             </form>
           ) : null}
-          <form action={upload} className="mt-5 border-t border-line pt-4">
-            <label className="block text-sm font-medium">
-              {d.newVersion(versions.length + 1)}
-              <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className="mt-1 w-full text-sm file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1" />
-            </label>
-            <button type="submit" disabled={running} className="mt-3 min-h-11 w-full cursor-pointer rounded-2xl border border-brand font-bold text-brand hover:bg-surface-2 disabled:opacity-50">
-              {d.compare}
-            </button>
-          </form>
+          <NewVersionForm documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
       </div>
 
@@ -194,7 +195,11 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {pkg.skipReason !== null ? <p className="text-sm text-ink-soft" dir="auto">{pkg.skipReason}</p> : null}
                   <div className="flex flex-wrap gap-2">{pkgItems.map((i) => <ItemChip key={i.id} item={i} t={t} />)}</div>
                   {pkg.flags.map((f, i) => (
-                    <p key={i} className="flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember"><WarnIcon /><span dir="auto">{f.type}: {f.note}</span></p>
+                    <p key={i} className="flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember">
+                      <WarnIcon />
+                      <span className="font-semibold">{flagLabel(t, f.type)}</span>
+                      <span dir="auto">{f.note}</span>
+                    </p>
                   ))}
                   {pkg.resourceRequests.map((r, i) => (
                     <p key={i} className="rounded-xl bg-surface-2 p-2 text-sm">

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { approveAction, approvePackageAction, editQuestionAction, rejectPackageAction, rerenderVideoAction } from "@/app/actions";
+import { approveAction, approvePackageAction, rejectPackageAction, rerenderVideoAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ensureAdmin } from "@/components/guard";
+import { EditQuestionForm, ReviewForm } from "@/components/review-forms";
 import { CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { citedClauses } from "@/lib/carry-over";
 import { listClauses } from "@/lib/docproc";
@@ -12,8 +13,7 @@ import type { Dict } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import type { Clause, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
-
-const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
+import { flagLabel } from "@/lib/user-messages";
 
 function itemTitle(item: TrainingItem): string {
   return item.kind === "lesson" ? item.payload.title : item.payload.prompt;
@@ -73,23 +73,6 @@ function QuestionBody({ item, t }: { item: QuestionItem; t: Dict }) {
   );
 }
 
-function EditForm({ item, t }: { item: QuestionItem; t: Dict["admin"]["review"] }) {
-  const action = editQuestionAction.bind(null, item.id);
-  return (
-    <details className="rounded-2xl border border-line p-4">
-      <summary className="cursor-pointer font-semibold">{t.edit}</summary>
-      <form action={action} className="mt-3 grid gap-3">
-        <label className="text-sm font-medium">{t.prompt}<textarea name="prompt" dir="auto" defaultValue={item.payload.prompt} required rows={2} className={field} /></label>
-        {item.payload.options.map((o, i) => (
-          <label key={i} className="text-sm font-medium">{t.option(i + 1, o.correct)}<input name="option" dir="auto" defaultValue={o.text} required className={field} /></label>
-        ))}
-        <label className="text-sm font-medium">{t.feedbackField}<textarea name="feedback" dir="auto" defaultValue={item.payload.feedback} required rows={2} className={field} /></label>
-        <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-brand font-bold text-brand hover:bg-surface-2">{t.saveRecheck}</button>
-      </form>
-    </details>
-  );
-}
-
 async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
   const r = t.admin.review;
   const video = await getLessonVideo(item.id);
@@ -105,7 +88,15 @@ async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
       <ol className="grid list-decimal gap-1 ps-5" dir="auto">{item.payload.key_points.map((k, i) => <li key={i}>{k.text}</li>)}</ol>
       <h5 className="mt-2 text-sm font-semibold text-ink-soft">{r.video} · {video !== null ? t.labels.video[video.status] : r.noVideo}</h5>
       {video !== null && video.status === "ready" ? <video controls preload="metadata" className="max-h-[70vh] w-full rounded-2xl border border-line bg-black" src={`/api/media/${video.itemId}`} /> : null}
-      {video !== null && video.status === "failed" ? <code className="block overflow-x-auto rounded-xl bg-ember-bg p-3 text-xs text-ember" dir="ltr">{video.error.slice(0, 800)}</code> : null}
+      {video !== null && video.status === "failed" ? (
+        <div className="rounded-xl bg-ember-bg p-3 text-sm text-ember">
+          <p>{t.errors.video}</p>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+            <code className="mt-1 block overflow-x-auto whitespace-pre-wrap text-xs" dir="ltr">{video.error.slice(0, 800)}</code>
+          </details>
+        </div>
+      ) : null}
       {busy ? <p className="animate-pulse rounded-2xl bg-surface-2 p-4 text-center text-ink-soft">{r.rendering}</p> : null}
       {video !== null && (video.status === "failed" || stale) ? (
         <form action={rerender}><button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-brand px-5 font-bold text-brand">{r.rerender}</button></form>
@@ -156,10 +147,15 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone="neutral">{t.labels.kind[item.kind]}</Pill>
         <Pill tone={item.status === "published" ? "brand" : "neutral"}>{t.labels.status[item.status]}</Pill>
-        {item.flags.map((f) => <Pill key={f} tone="warn"><WarnIcon />{r.flag[f] ?? f}</Pill>)}
+        {item.flags.map((f) => <Pill key={f} tone="warn"><WarnIcon />{flagLabel(t, f)}</Pill>)}
       </div>
       {item.judgeReason !== "" ? <p className="mt-2 text-sm text-ink-soft">{r.judgeNote}<span dir="auto">{item.judgeReason}</span></p> : null}
-      {pkg.flags.map((f, i) => <p key={i} className="mt-2 rounded-xl bg-ember-bg p-2 text-sm text-ember" dir="auto">{f.type}: {f.note}</p>)}
+      {pkg.flags.map((f, i) => (
+        <p key={i} className="mt-2 flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember">
+          <span className="font-semibold">{flagLabel(t, f.type)}</span>
+          <span dir="auto">{f.note}</span>
+        </p>
+      ))}
 
       <div className="mt-5 grid gap-6 xl:grid-cols-2">
         <section>
@@ -177,16 +173,16 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
         <section className="mt-6 grid gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             {item.status !== "approved" ? (
-              <form action={approve}><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl bg-accent text-lg font-bold text-on-accent hover:bg-accent-strong">{r.approve}</button></form>
+              <ReviewForm action={approve} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl bg-accent text-lg font-bold text-on-accent hover:bg-accent-strong">{r.approve}</button></ReviewForm>
             ) : <p className="rounded-2xl bg-surface-2 p-3 text-center text-sm">{r.approvedNote}</p>}
-            <form action={approveAll}><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl border-2 border-brand text-lg font-bold text-brand hover:bg-surface-2">{r.approveAll}</button></form>
+            <ReviewForm action={approveAll} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl border-2 border-brand text-lg font-bold text-brand hover:bg-surface-2">{r.approveAll}</button></ReviewForm>
           </div>
-          {item.kind !== "lesson" ? <EditForm item={item} t={r} /> : null}
-          <form action={reject} className="flex flex-wrap gap-2">
+          {item.kind !== "lesson" ? <EditQuestionForm item={item} /> : null}
+          <ReviewForm action={reject} className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="reason">{r.rejectReason}</label>
-            <input id="reason" name="reason" dir="auto" placeholder={r.rejectPlaceholder} className="min-h-11 flex-1 rounded-xl border border-line bg-bg px-3" />
+            <input id="reason" name="reason" dir="auto" maxLength={500} placeholder={r.rejectPlaceholder} className="min-h-11 flex-1 rounded-xl border border-line bg-bg px-3" />
             <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-ember px-5 font-bold text-ember hover:bg-ember-bg">{r.reject}</button>
-          </form>
+          </ReviewForm>
         </section>
       ) : null}
 

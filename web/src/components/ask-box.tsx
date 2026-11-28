@@ -31,7 +31,15 @@ export function AskBox() {
       <p className="mt-2 text-xs text-ink-soft">{a.hint(a.examples[1])}</p>
       <div aria-live="polite" className="mt-4">
         {state.kind === "error" ? (
-          <p className="rounded-2xl bg-ember-bg p-4 text-sm text-ember" dir="auto">{state.message}</p>
+          <div className="rounded-2xl bg-ember-bg p-4 text-sm text-ember">
+            <p role="alert">{state.key === "askLength" ? t.errors.askLength : t.errors.ask}</p>
+            {state.detail !== "" ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+                <code className="mt-2 block overflow-x-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 text-xs text-ink" dir="ltr">{state.detail}</code>
+              </details>
+            ) : null}
+          </div>
         ) : null}
         {state.kind === "ok" ? (
           <div className="grid gap-3">

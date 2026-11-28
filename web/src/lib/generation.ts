@@ -83,6 +83,7 @@ async function nameGroups(doc: HlDocument, versionId: string, groups: Clause[][]
   for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
     const out = await generateStructured({
       purpose: "understand.name_procedures",
+      role: "generator",
       promptVersion: PROMPT_VERSION,
       scope: { documentId: doc.documentId, versionId },
       schema: NamingSchema,
@@ -202,6 +203,7 @@ async function draftPackage(doc: HlDocument, procedure: Procedure, clauses: Clau
   ].filter((l) => l !== "").join("\n");
   return generateStructured({
     purpose: "generate.package",
+    role: "generator",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: procedure.documentId, versionId: procedure.versionId },
     schema: GeneratorOutputSchema,
@@ -217,6 +219,7 @@ const JudgeSchema = z.object({ supported: z.boolean(), reason: z.string() });
 async function judge(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<z.infer<typeof JudgeSchema>> {
   return generateStructured({
     purpose: "verify.judge",
+    role: "judge",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: doc.documentId, versionId },
     schema: JudgeSchema,
@@ -227,6 +230,11 @@ These are NOT problems: covering only part of a clause; training mechanics (time
 ❌ that describes the WRONG behaviour on purpose. Give a one-sentence reason in ${languageName(doc)}.`,
     prompt: JSON.stringify({ source_clauses: sourceText, training_item: claim }),
   });
+}
+
+/** The app's real judge on one claim against its source text; the judge eval runs this (eval-generation.mts --judge). */
+export async function judgeClaim(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<{ supported: boolean; reason: string }> {
+  return judge(doc, versionId, claim, sourceText);
 }
 
 export type ResolvedItem = {

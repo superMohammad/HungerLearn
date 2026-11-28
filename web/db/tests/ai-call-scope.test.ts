@@ -273,6 +273,7 @@ test("a call scoped to an unknown document is rejected by the foreign key, not l
   await assert.rejects(
     generateStructured({
       purpose: "test.unknown_document",
+      role: "generator",
       promptVersion: "test",
       system: "test",
       prompt: "test",

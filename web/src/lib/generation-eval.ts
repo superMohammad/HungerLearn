@@ -336,3 +336,29 @@ export function buildReport(run: Record<string, unknown>, docs: DocumentResult[]
     })),
   };
 }
+
+// ---------------------------------------------------------------- repeated runs (mean ± 95% CI)
+
+/** Two-tailed 95% Student-t critical values for degrees of freedom 1..29 (n = 2..30). */
+const T_95: readonly number[] = [
+  12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+  2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086,
+  2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045,
+];
+
+export type MeanCi = { n: number; mean: number; halfWidth: number; note: string | null };
+
+/**
+ * Mean ± 95% confidence half-width over repeated runs, using the sample standard deviation and the
+ * Student-t critical value for n - 1 degrees of freedom (n ≤ 30; the normal 1.96 above that). A single
+ * run has no variance estimate: half-width 0 with a note saying so. An empty list is an error.
+ */
+export function meanCi(values: readonly number[]): MeanCi {
+  const n = values.length;
+  if (n === 0) throw new Error("meanCi needs at least one value");
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  if (n === 1) return { n, mean, halfWidth: 0, note: "single run: no variance estimate (half-width 0)" };
+  const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1);
+  const t = n <= 30 ? T_95[n - 2] : 1.96;
+  return { n, mean, halfWidth: (t * Math.sqrt(variance)) / Math.sqrt(n), note: null };
+}

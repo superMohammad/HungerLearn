@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { goldClauses, loadDevOriginals, scoreProcedure, summarize, type ProcedureOutcome } from "./generation-eval";
+import { goldClauses, loadDevOriginals, meanCi, scoreProcedure, summarize, type ProcedureOutcome } from "./generation-eval";
 import { canPublishWithFlags } from "./publication-rules";
 import { groupBySection } from "./procedures";
 import type { Clause, LessonPayload, QuestionPayload } from "./types";
@@ -286,4 +286,41 @@ test("gold clauses carry only source text; v3's several clauses per section grou
   const v3 = docs.find((d) => d.documentId === "courier-pickup-wait-v3");
   assert.equal(v3?.generation, "v3");
   assert.equal(goldClauses([{ clause_id: "X-1", quote: "q", locator: { section: "القسم ٦: عند الوصول" } }])[0].clauseNumber, "٦");
+});
+
+// ---------------------------------------------------------------- meanCi (repeated runs)
+
+test("meanCi of a single run has half-width 0 and says so", () => {
+  const ci = meanCi([0.8]);
+  assert.equal(ci.n, 1);
+  assert.equal(ci.mean, 0.8);
+  assert.equal(ci.halfWidth, 0);
+  assert.match(ci.note ?? "", /single run/);
+});
+
+test("meanCi of five runs uses the t-distribution (df 4) for the 95% half-width", () => {
+  const ci = meanCi([1, 2, 3, 4, 5]);
+  assert.equal(ci.n, 5);
+  assert.equal(ci.mean, 3);
+  // s = sqrt(2.5), t(df4) = 2.776, half-width = 2.776 * sqrt(2.5) / sqrt(5) ≈ 1.9629
+  assert.ok(Math.abs(ci.halfWidth - 1.9629) < 0.001, `half-width ${ci.halfWidth}`);
+  assert.equal(ci.note, null);
+});
+
+test("meanCi of two runs uses the large t critical value (df 1 = 12.706)", () => {
+  const ci = meanCi([0, 10]);
+  assert.equal(ci.mean, 5);
+  // s = sqrt(50), half-width = 12.706 * sqrt(50) / sqrt(2) = 12.706 * 5 = 63.53
+  assert.ok(Math.abs(ci.halfWidth - 63.53) < 0.01, `half-width ${ci.halfWidth}`);
+});
+
+test("meanCi of identical values has half-width 0 (no variance) without the single-run note", () => {
+  const ci = meanCi([3, 3, 3, 3, 3]);
+  assert.equal(ci.mean, 3);
+  assert.equal(ci.halfWidth, 0);
+  assert.equal(ci.note, null);
+});
+
+test("meanCi refuses an empty list instead of returning NaN", () => {
+  assert.throws(() => meanCi([]), /at least one value/);
 });

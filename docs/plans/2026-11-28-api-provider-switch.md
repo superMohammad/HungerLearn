@@ -7,7 +7,7 @@
 
 ## Context
 
-Local models stay the default: Gemma 4 on Ollama, EmbeddingGemma, Ovis OCR, NAMAA TTS and human-made clips. The goal is that every AI step can also run on a hosted API provider, and switching is a setting only, with no code change. Each new API path is off unless its switch is set. On API providers the pipeline also runs requests in parallel, up to a limit you set, instead of one at a time.
+Local models stay the default: Gemma 4 on Ollama, EmbeddingGemma, Ovis OCR and human-made clips. Narration has no local model: NAMAA was removed (see the decisions below), so lessons are silent unless a hosted voice is switched on. The goal is that every AI step can also run on a hosted API provider, and switching is a setting only, with no code change. Each new API path is off unless its switch is set. On API providers the pipeline also runs requests in parallel, up to a limit you set, instead of one at a time.
 
 Today:
 - **Web LLM** (`web/src/lib/ai.ts`) is already any OpenAI-compatible endpoint. Calls run one at a time: the judge loop in `generation.ts:verifyPackage` and the procedure loop in `pipeline.ts`.
@@ -20,7 +20,7 @@ Today:
 
 Your decisions (2026-11-28):
 - Visuals: image **and** video API, behind an on/off switch.
-- TTS: OpenAI-compatible **and** ElevenLabs, behind an on/off switch; NAMAA stays the default.
+- TTS: OpenAI-compatible **and** ElevenLabs, behind an on/off switch. Later the same day: remove NAMAA (and CATT tashkeel, torch, CUDA) entirely as too poor; the default is `HLMEDIA_TTS=none`, silent shots whose on-screen text carries the lesson.
 - Media keeps rendering only on the GPU PC.
 - Web stays OpenAI-compatible only (no `@ai-sdk/anthropic`).
 
@@ -50,7 +50,7 @@ There is one provider switch per AI step:
 | docproc LLM | `DOCPROC_LLM` (unchanged) + `DOCPROC_LLM_CONCURRENCY` (new) | openai_compat→Ollama | openai_compat / anthropic | existing |
 | Embeddings | `DOCPROC_EMBEDDINGS=openai_compat` (new value) | embeddinggemma | OpenAI, Gemini, Voyage-compatible gateways… | `/v1/embeddings` with `dimensions=DOCPROC_EMBEDDING_DIM` (768 keeps the pgvector schema unchanged) |
 | OCR | `DOCPROC_OCR=openai_compat_vision` (new value) + `DOCPROC_OCR_CONCURRENCY` | ovis / json_import | any vision chat model | `/v1/chat/completions` with a base64 PNG and the existing OCR prompt |
-| TTS | `HLMEDIA_TTS=namaa\|openai_compat\|elevenlabs` | namaa | OpenAI-compatible, ElevenLabs | `/v1/audio/speech` `response_format=pcm`; ElevenLabs `/v1/text-to-speech/{voice}` `output_format=pcm_24000` (both 24 kHz, the rate NAMAA uses) |
+| TTS | `HLMEDIA_TTS=none\|openai_compat\|elevenlabs` | none (silent) | OpenAI-compatible, ElevenLabs | `/v1/audio/speech` `response_format=pcm`; ElevenLabs `/v1/text-to-speech/{voice}` `output_format=pcm_24000` (both 24 kHz, the rate NAMAA uses) |
 | Visuals | `HLMEDIA_VISUALS=off\|image\|video` | off | image API, video API | `/v1/images/generations` (b64); `/v1/videos` create → poll → `/content` |
 
 ## Steps (each is one stacked PR)
@@ -94,10 +94,9 @@ There is one provider switch per AI step:
 
 - `hlmedia/settings.py`: a typed frozen dataclass read from `os.environ`, with no new dependency. web passes its env to the `hlmedia` child process, so `web/.env.local` stays the one place to switch.
 - `hlmedia/tts/` package:
-  - `namaa.py` is the current code, with torch imported lazily so API mode never loads it.
   - `openai_compat.py` and `elevenlabs.py` convert PCM16 to float32 at 24 kHz.
   - `make_tts(settings)` is the factory.
-  - CATT tashkeel stays NAMAA-only.
+  - NAMAA and CATT tashkeel are deleted, with torch and the CUDA index; `make_tts` returns None for `none`.
   - API TTS synthesizes shots in parallel (`HLMEDIA_API_CONCURRENCY`).
 - `hlmedia/visuals.py`: used only when `HLMEDIA_VISUALS≠off` **and** a shot's catalogued library clip file is missing.
   - The prompt comes from the shot's `visual` and the clip's tags; `must_not_show` is the negative instruction. The orientation sets the size.
@@ -139,7 +138,7 @@ There is one provider switch per AI step:
   - `pnpm eval:generation` before and after with the local config. The results are identical apart from timing.
 - **API path:** one `dev/` run with an API config for the LLM, embeddings and OCR, reported next to the local numbers (cost from `LLM_PRICES_USD_PER_MTOK`). It is a comparison, not a gate.
 - **Media on the GPU PC:** render one lesson with each switch combination:
-  - namaa / openai_compat / elevenlabs × off / image / video;
+  - none / openai_compat / elevenlabs × off / image / video;
   - a missing clip produces a generated shot;
   - adding the real clip later replaces it.
 - **verify-app:** F03, F04 (review label, video) and F05 (learner lesson video), in Arabic and English.
@@ -158,7 +157,7 @@ There is one provider switch per AI step:
 Every switch's local value restores today's behaviour without a revert. Each stacked PR can also be reverted on its own:
 - docproc's new enum values are additive;
 - web: `LLM_CONCURRENCY=1` equals the current sequential behaviour;
-- media: `HLMEDIA_TTS=namaa` and `HLMEDIA_VISUALS=off`.
+- media: `HLMEDIA_TTS=none` and `HLMEDIA_VISUALS=off` (NAMAA's removal is reverted with its commit).
 
 ## Open questions
 

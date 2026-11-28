@@ -194,12 +194,12 @@ export async function listItemEvents(itemId: string): Promise<ItemEvent[]> {
 // ---------------------------------------------------------------- videos
 
 export async function getLessonVideo(itemId: string): Promise<LessonVideo | null> {
-  const rows = await sql()<{ item_id: string; status: VideoStatus; video_path: string | null; error: string; age: number }[]>`
-    SELECT item_id, status, video_path, error, extract(epoch FROM now() - updated_at)::float8 AS age
+  const rows = await sql()<{ item_id: string; status: VideoStatus; video_path: string | null; error: string; age: number; generated_shots: number[] }[]>`
+    SELECT item_id, status, video_path, error, extract(epoch FROM now() - updated_at)::float8 AS age, generated_shots
     FROM lesson_videos WHERE item_id = ${itemId}`;
   if (rows.length === 0) return null;
   const r = rows[0];
-  return { itemId: r.item_id, status: r.status, videoPath: r.video_path, error: r.error, secondsSinceUpdate: r.age };
+  return { itemId: r.item_id, status: r.status, videoPath: r.video_path, error: r.error, secondsSinceUpdate: r.age, generatedShots: r.generated_shots };
 }
 
 // ---------------------------------------------------------------- learners

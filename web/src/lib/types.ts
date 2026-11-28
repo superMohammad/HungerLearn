@@ -159,7 +159,15 @@ export type Learner = {
 };
 
 export type VideoStatus = "queued" | "rendering" | "ready" | "failed";
-export type LessonVideo = { itemId: string; status: VideoStatus; videoPath: string | null; error: string; secondsSinceUpdate: number };
+export type LessonVideo = {
+  itemId: string;
+  status: VideoStatus;
+  videoPath: string | null;
+  error: string;
+  secondsSinceUpdate: number;
+  /** Shot indexes whose visual a hosted API made because the library clip is not filmed yet. */
+  generatedShots: number[];
+};
 
 export const DEVICE_FOR_ROLE: Record<Role, Learner["device"]> = { courier: "phone", employee: "laptop", partner: "tablet" };
 /** Branches a learner can belong to (demo network in Riyadh), stored as these Arabic names. */

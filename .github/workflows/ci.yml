@@ -95,6 +95,7 @@ jobs:
           MEDIA_DIR=$GITHUB_WORKSPACE/media
           MEDIA_BIN=/bin/false
           MEDIA_OUT_DIR=$RUNNER_TEMP/media-out
+          HLMEDIA_VISUALS=off
           UPLOAD_DIR=$RUNNER_TEMP/uploads
           TRAINING_PROMPT_PATH=$GITHUB_WORKSPACE/hunger-learn-training-generator-prompt.md
           LLM_CONCURRENCY=1

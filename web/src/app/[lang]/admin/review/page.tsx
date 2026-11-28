@@ -105,6 +105,9 @@ async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
       <ol className="grid list-decimal gap-1 ps-5" dir="auto">{item.payload.key_points.map((k, i) => <li key={i}>{k.text}</li>)}</ol>
       <h5 className="mt-2 text-sm font-semibold text-ink-soft">{r.video} · {video !== null ? t.labels.video[video.status] : r.noVideo}</h5>
       {video !== null && video.status === "ready" ? <video controls preload="metadata" className="max-h-[70vh] w-full rounded-2xl border border-line bg-black" src={`/api/media/${video.itemId}`} /> : null}
+      {video !== null && video.status === "ready" && video.generatedShots.length > 0 ? (
+        <p className="flex items-start gap-2 rounded-2xl bg-ember-bg p-3 text-sm text-ember"><WarnIcon />{r.generatedNote}</p>
+      ) : null}
       {video !== null && video.status === "failed" ? <code className="block overflow-x-auto rounded-xl bg-ember-bg p-3 text-xs text-ember" dir="ltr">{video.error.slice(0, 800)}</code> : null}
       {busy ? <p className="animate-pulse rounded-2xl bg-surface-2 p-4 text-center text-ink-soft">{r.rendering}</p> : null}
       {video !== null && (video.status === "failed" || stale) ? (
@@ -113,7 +116,8 @@ async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
       <ol className="grid gap-2">
         {shots.map((s, i) => (
           <li key={i} className="rounded-2xl bg-surface-2 p-3 text-sm">
-            <p className="font-bold">{r.shot} <span className="num">{i + 1}</span> · <span className="num">{t.common.seconds(s.seconds)}</span> · {s.clip_id ?? r.slide}</p>
+            <p className="font-bold">{r.shot} <span className="num">{i + 1}</span> · <span className="num">{t.common.seconds(s.seconds)}</span> · {s.clip_id ?? r.slide}
+              {video?.status === "ready" && video.generatedShots.includes(i) ? <> <Pill tone="warn">{r.generatedShot}</Pill></> : null}</p>
             <p className="mt-1">{r.onScreen}<span dir="auto">{s.on_screen_text}</span></p>
             {s.narration !== null ? <p className="mt-1 text-ink-soft">{r.narration}<span dir="auto">{s.narration}</span></p> : null}
             <p className="mt-1 text-xs text-ink-soft">{r.mustShow}<span dir="auto">{s.must_show.join(r.listSep) || "—"}</span> · {r.mustNotShow}<span dir="auto">{s.must_not_show.join(r.listSep) || "—"}</span></p>

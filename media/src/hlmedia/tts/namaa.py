@@ -20,9 +20,9 @@ from habibi_tts.infer.utils_infer import infer_process
 from huggingface_hub import hf_hub_download
 
 from hlmedia.tashkeel import diacritize
+from hlmedia.tts import SAMPLE_RATE
 
 MODEL_REPO = "NAMAA-Space/NAMAA-Saudi-TTS-V2"
-SAMPLE_RATE = 24_000
 # F5-TTS v1 Base, as stated on the NAMAA model card.
 V1_BASE_CFG = dict(dim=1024, depth=22, heads=16, ff_mult=2, text_dim=512, conv_layers=4)
 REF_AUDIO = "assets/Najdi.wav"
@@ -65,7 +65,17 @@ def synthesize(narrations: list[str]) -> list[np.ndarray]:
 
 
 def release() -> None:
-    """Frees the TTS model's GPU memory before the video model loads."""
+    """Frees the TTS model's GPU memory once a render's narration is done."""
     _voice.cache_clear()
     gc.collect()
     torch.cuda.empty_cache()
+
+
+class NamaaTts:
+    """The local default: one GPU, shots synthesized one after another."""
+
+    def synthesize(self, narrations: list[str]) -> list[np.ndarray]:
+        return synthesize(narrations)
+
+    def release(self) -> None:
+        release()

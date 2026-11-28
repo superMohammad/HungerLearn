@@ -1,6 +1,6 @@
 # Clip requests for the HungerLearn demo
 
-Generate these 12 clips with any video model you like, save each one **in this folder** (`media/clips/`) under the exact file name given, and the app will pick them up from `library.json`. Six procedures are covered: 3 for couriers, 3 for partners. Every procedure has one **don't** clip (the wrong way) and one **do** clip (the right way), as the training generator prefers a do-vs-don't video.
+Generate these 12 clips with any video model you like, save each one **in this folder** (`media/clips/`) under the exact file name given, and the app will pick them up from `library.json`. Until a clip is here, its shot waits for it, or, with `HLMEDIA_VISUALS=image|video` in `web/.env.local`, a hosted API makes a stand-in that the review page marks; the filmed clip replaces it on the next render. Six procedures are covered: 3 for couriers, 3 for partners. Every procedure has one **don't** clip (the wrong way) and one **do** clip (the right way), as the training generator prefers a do-vs-don't video.
 
 ## Rules for every clip
 

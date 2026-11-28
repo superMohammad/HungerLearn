@@ -3,6 +3,15 @@ import { parseConcurrency } from "@/lib/concurrency";
 import { parseLlmPrices, type LlmPrices } from "@/lib/prices";
 
 /** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
+const MEDIA_VISUALS = ["off", "image", "video"] as const;
+export type MediaVisuals = (typeof MEDIA_VISUALS)[number];
+
+function mediaVisuals(raw: string): MediaVisuals {
+  const value = MEDIA_VISUALS.find((v) => v === raw);
+  if (value === undefined) throw new Error(`HLMEDIA_VISUALS must be one of ${MEDIA_VISUALS.join(" | ")}, got "${raw}"`);
+  return value;
+}
+
 export type ServerEnv = {
   databaseUrl: string;
   readonlyDatabaseUrl: string;
@@ -20,6 +29,9 @@ export type ServerEnv = {
   mediaDir: string;
   mediaBin: string;
   mediaOutDir: string;
+  /** HLMEDIA_VISUALS: off (default, human clips only) | image | video. Read by hlmedia too; web needs it to
+   *  know whether a missing library clip blocks the render or becomes a generated shot. */
+  mediaVisuals: MediaVisuals;
   uploadDir: string;
   /** hunger-learn-training-generator-prompt.md: the Stage 2 system prompt, used verbatim. */
   trainingPromptPath: string;
@@ -51,6 +63,7 @@ export function serverEnv(): ServerEnv {
     mediaDir: required("MEDIA_DIR"),
     mediaBin: required("MEDIA_BIN"),
     mediaOutDir: required("MEDIA_OUT_DIR"),
+    mediaVisuals: mediaVisuals(required("HLMEDIA_VISUALS")),
     uploadDir: required("UPLOAD_DIR"),
     trainingPromptPath: required("TRAINING_PROMPT_PATH"),
     demoPassword: required("DEMO_PASSWORD"),

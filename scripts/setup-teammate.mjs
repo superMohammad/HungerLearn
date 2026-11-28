@@ -138,6 +138,7 @@ runMain(() => {
     `MEDIA_DIR=${MEDIA}`,
     `MEDIA_BIN=${venvTool(venvBin(MEDIA, ".venv"), "hlmedia")}`,
     `MEDIA_OUT_DIR=${mediaOut}`,
+    "HLMEDIA_VISUALS=off",
     `UPLOAD_DIR=${uploads}`,
     `TRAINING_PROMPT_PATH=${path.join(REPO, "hunger-learn-training-generator-prompt.md")}`,
     `DEMO_PASSWORD=${demoPassword}`,

@@ -11,6 +11,9 @@ class Shot(BaseModel):
     clip_file: str | None = Field(description="Library clip (media/clips/*.mp4), or null for a branded slide")
     on_screen_text: str = Field(min_length=1, description="Overlay caption, 8 words or fewer, plain letters")
     narration: str | None = Field(description="Najdi Arabic line for TTS, or null for a silent shot")
+    visual: str = Field(min_length=5, description="What the shot shows; the prompt when its clip is generated")
+    clip_tags: list[str] = Field(description="Tags of the catalogued library clip ([] for a slide)")
+    must_not_show: list[str] = Field(description="Facts that must not appear; the negative part of a generated prompt")
 
 
 class RenderSpec(BaseModel):
@@ -23,3 +26,4 @@ class RenderSpec(BaseModel):
 class RenderResult(BaseModel):
     video: str
     duration_s: float
+    generated_shots: list[int] = Field(description="Indexes of shots whose visual a hosted API made (HLMEDIA_VISUALS)")

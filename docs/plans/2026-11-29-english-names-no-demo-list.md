@@ -25,6 +25,9 @@ Today:
   - `DEMO_PASSWORD` is no longer read by the web app at all (removed from `serverEnv`).
   - The seeded accounts still exist for `verify-app`, the e2e tests and the admin's own sign-in.
 - **Seed:** the demo personas get English names plus their existing Arabic names, and `pnpm db:seed` writes both.
+- **Single source for a learner's name:** the session reads a learner's names from `learners`, and only an admin's from `accounts`. Sign-up writes the same names to both rows, in one transaction.
+- **Readiness questions (F06):** `readiness_v.name` now holds English names. The text-to-SQL prompt (`readiness.ts`, `ask-v2`) says so, and tells the model to transliterate an Arabic name in a question («فهد» → `name ILIKE '%fahad%'`). The view and its grants are unchanged: exposing `name_ar` there would be a separate change to `readiness_v`.
+- **Duplicate email race:** two sign-ups racing for one email now get the "email taken" field error (Postgres `23505` on `accounts_email_key`) instead of a server error.
 
 ## Threat model
 
@@ -42,7 +45,7 @@ Existing self-signed accounts keep whatever name they typed (some are Arabic) in
 
 - Unit tests written first: `names.test.ts` (English required and Latin only, Arabic optional and Arabic only, `nameFor`) and `demo-personas.test.ts` (every seeded name passes the sign-up rules).
 - `node scripts/check.mjs web` passes.
-- `verify-app F01 F02` in AR and EN, with new rows:
+- `verify-app F01 F02 F06` in AR and EN (F06 because the readiness prompt changed), with new rows:
   - the sign-in page sends no account list and no password;
   - an Arabic-only English name is refused inline, and the form keeps the value;
   - sign-up with both names lands on `/learn`, the English UI greets with the English name and the Arabic UI with the Arabic one.

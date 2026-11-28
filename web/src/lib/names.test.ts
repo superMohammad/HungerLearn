@@ -6,6 +6,7 @@ test("the English name is required and must be written in Latin letters", () => 
   assert.equal(EnglishNameSchema.parse("  Fahad Alotaibi "), "Fahad Alotaibi");
   assert.equal(EnglishNameSchema.parse("Abdullah Al-Mutairi"), "Abdullah Al-Mutairi");
   assert.equal(EnglishNameSchema.parse("Mary O'Neil"), "Mary O'Neil");
+  assert.equal(EnglishNameSchema.parse("Fahad    Alotaibi"), "Fahad Alotaibi");
   for (const bad of ["", "  ", "F", "فهد العتيبي", "Fahad فهد", "Fahad1", "x".repeat(81)]) {
     assert.equal(EnglishNameSchema.safeParse(bad).success, false, `accepted ${JSON.stringify(bad)}`);
   }
@@ -21,8 +22,9 @@ test("the Arabic name is optional: empty means none, otherwise Arabic letters on
   assert.equal(ArabicNameSchema.parse(""), null);
   assert.equal(ArabicNameSchema.parse("   "), null);
   assert.equal(ArabicNameSchema.parse(null), null);
-  assert.equal(ArabicNameSchema.parse(" فهد العتيبي "), "فهد العتيبي");
-  for (const bad of ["Fahad", "فهد1", "ف", "ف".repeat(81)]) {
+  assert.equal(ArabicNameSchema.parse(" فهد   العتيبي "), "فهد العتيبي");
+  assert.equal(ArabicNameSchema.parse("مُحَمَّد"), "مُحَمَّد");
+  for (const bad of ["Fahad", "فهد1", "٣فهد", "فهد٣", "ــ", "ف", "ف".repeat(81)]) {
     assert.equal(ArabicNameSchema.safeParse(bad).success, false, `accepted ${JSON.stringify(bad)}`);
   }
   assert.equal(ArabicNameSchema.safeParse("Fahad").error?.issues[0].message, "nameArabic");

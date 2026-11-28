@@ -25,8 +25,12 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (token === undefined || token === "") return null;
   const rows = await sql()<{ account_id: string; email: string; display_name: string; display_name_ar: string | null; kind: "admin" | "learner"; learner_id: string | null }[]>`
-    SELECT a.account_id, a.email, a.display_name, a.display_name_ar, a.kind, a.learner_id
+    SELECT a.account_id, a.email, a.kind, a.learner_id,
+           -- A learner's name lives on the learner profile; an admin's on the account.
+           CASE WHEN a.kind = 'learner' THEN l.name ELSE a.display_name END AS display_name,
+           CASE WHEN a.kind = 'learner' THEN l.name_ar ELSE a.display_name_ar END AS display_name_ar
     FROM sessions s JOIN accounts a ON a.account_id = s.account_id
+    LEFT JOIN learners l ON l.learner_id = a.learner_id
     WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > now()`;
   if (rows.length === 0) return null;
   const a = rows[0];

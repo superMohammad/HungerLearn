@@ -1,4 +1,5 @@
 import "server-only";
+import postgres from "postgres";
 import { z } from "zod";
 import { sql } from "@/lib/db";
 import { ArabicNameSchema, EnglishNameSchema } from "@/lib/names";
@@ -48,9 +49,27 @@ export async function emailTaken(email: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Creates the learner profile (in the language they signed up in) and its account in one transaction; returns the account id. */
-export async function createLearnerAccount(input: SignUpInput, language: Language): Promise<string> {
+/** Postgres unique_violation on the accounts email key: two sign-ups raced for the same email. */
+function isEmailTakenRace(error: unknown): boolean {
+  return error instanceof postgres.PostgresError && error.code === "23505" && error.constraint_name === "accounts_email_key";
+}
+
+/**
+ * Creates the learner profile (in the language they signed up in) and its account in one transaction.
+ * Returns the account id, or null when another sign-up took the email between the check and the insert.
+ */
+export async function createLearnerAccount(input: SignUpInput, language: Language): Promise<string | null> {
   const passwordHash = await hashPassword(input.password);
+  try {
+    return await createLearnerRows(input, language, passwordHash);
+  } catch (error) {
+    if (isEmailTakenRace(error)) return null;
+    throw error;
+  }
+}
+
+/** The learner profile and its account rows; the account's display names mirror the learner's (the session reads the learner's). */
+async function createLearnerRows(input: SignUpInput, language: Language, passwordHash: string): Promise<string> {
   return sql().begin(async (tx) => {
     const [{ learner_id }] = await tx<{ learner_id: string }[]>`
       INSERT INTO learners (learner_id, name, name_ar, role, branch, language, device)

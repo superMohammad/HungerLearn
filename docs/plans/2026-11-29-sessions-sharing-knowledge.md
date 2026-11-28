@@ -1,5 +1,7 @@
 # W7 · Live training sessions, share a lesson by link, team knowledge base
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "approved W7 design, start building it"; he asked the agent to write this line: "no you write it")
+
 **Risk tier:** High-risk. New tables (migration), new permissions (a public read-only link, learners writing posts), and session/auth code paths. Three stacked PRs, one per feature, each with its own `/security-review`.
 
 ## Problem

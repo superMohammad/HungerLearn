@@ -432,3 +432,61 @@ test.describe("F05 learner flow: role and device layouts", () => {
     }
   }
 });
+
+test.describe("F09 live training session: open, join with the code, live board, close", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`an admin opens a session, a courier joins with the code, a partner is refused, closing ends it (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F09 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      const courierDoc = fixtures.byRole.courier.documentId;
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await page.goto("/admin/sessions");
+      await page.locator('input[name="title"]').fill(`F09 ${lang}`);
+      await page.locator('select[name="documentId"]').selectOption(courierDoc);
+      await expect(page.locator('input[name="procedureKey"]').first()).toBeChecked();
+      await page.locator("form").filter({ has: page.locator('select[name="documentId"]') }).locator('button[type="submit"]').click();
+      await expect(page).toHaveURL(/\/admin\/sessions\/[0-9a-f-]{36}$/);
+      const sessionUrl = page.url();
+      const code = (await page.locator("p.num").first().innerText()).trim();
+      expect(code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
+      await expect(page.getByText(t.sessions.noMembers)).toBeVisible();
+
+      const learner = await page.context().browser()?.newContext({ baseURL: new URL(sessionUrl).origin, locale: "ar-SA" });
+      if (learner === undefined) throw new Error("no browser for the learner context");
+      const lp = await learner.newPage();
+      await useLanguage(lp, lang);
+      await signIn(lp, "khalid@hungerlearn.test");
+      await lp.locator('input[name="code"]').fill(code.toLowerCase());
+      await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
+      await expect(lp.getByText(`F09 ${lang}`)).toBeVisible();
+
+      const partner = await page.context().browser()?.newContext({ baseURL: new URL(sessionUrl).origin, locale: "ar-SA" });
+      if (partner === undefined) throw new Error("no browser for the partner context");
+      const pp = await partner.newPage();
+      await useLanguage(pp, lang);
+      await signIn(pp, "laymouna@hungerlearn.test");
+      await pp.locator('input[name="code"]').fill(code);
+      await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      await expect(pp.getByRole("alert")).toHaveText(t.sessions.errors.role);
+
+      // The admin's board polls every 5 s; the courier appears without a manual reload.
+      await expect(page.locator("table tbody tr")).toHaveCount(1, { timeout: 15_000 });
+      await page.getByRole("button", { name: t.sessions.close }).click();
+      await expect(page.getByText(t.sessions.closedNote)).toBeVisible();
+
+      await lp.goto("/learn");
+      await lp.locator('input[name="code"]').fill(code);
+      await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      await expect(lp.getByRole("alert")).toHaveText(t.sessions.errors.code);
+      await learner.close();
+      await partner.close();
+    });
+  }
+});

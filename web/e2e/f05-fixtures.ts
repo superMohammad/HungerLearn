@@ -108,6 +108,8 @@ export async function removeFixtures(created: Fixtures | undefined): Promise<voi
   const sql = connect();
   try {
     await sql.begin(async (tx) => {
+      // Training sessions opened on the fixture documents (F09) go first: they reference the documents.
+      await tx`DELETE FROM training_sessions WHERE document_id = ANY(${created.documentIds}::text[])`;
       await tx`DELETE FROM lesson_videos WHERE item_id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM training_items WHERE id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM training_packages WHERE id = ANY(${created.packageIds}::uuid[])`;

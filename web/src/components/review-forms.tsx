@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { startTransition, useActionState, type ReactNode } from "react";
 import { editQuestionAction, type ReviewState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 import type { QuestionItem } from "@/lib/types";
@@ -19,10 +19,22 @@ function ReviewError({ error }: { error: ReviewState["error"] }) {
 
 /** One review decision form: runs the bound action and shows an expected failure inline. */
 export function ReviewForm({ action, className, children }: { action: (previous: ReviewState, formData: FormData) => Promise<ReviewState>; className: string; children: ReactNode }) {
-  const [state, formAction] = useActionState(action, IDLE);
+  const [state, formAction, pending] = useActionState(action, IDLE);
   return (
-    <form action={formAction} className={className}>
-      {children}
+    // startTransition keeps React 19 from resetting the fields on an expected error; the fieldset
+    // disables the submit button while the action runs, so a double click cannot start two actions.
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        startTransition(() => formAction(new FormData(form)));
+      }}
+      className={className}
+    >
+      <fieldset disabled={pending} aria-busy={pending} className="contents">
+        {children}
+      </fieldset>
       <ReviewError error={state.error} />
     </form>
   );
@@ -36,7 +48,15 @@ export function EditQuestionForm({ item }: { item: QuestionItem }) {
   return (
     <details className="rounded-2xl border border-line p-4">
       <summary className="cursor-pointer font-semibold">{r.edit}</summary>
-      <form action={action} className="mt-3 grid gap-3">
+      <form
+        action={action}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          startTransition(() => action(new FormData(form)));
+        }}
+        className="mt-3 grid gap-3"
+      >
         <label className="text-sm font-medium">{r.prompt}<textarea name="prompt" dir="auto" defaultValue={item.payload.prompt} required rows={2} className={field} /></label>
         {item.payload.options.map((o, i) => (
           <label key={i} className="text-sm font-medium">{r.option(i + 1, o.correct)}<input name="option" dir="auto" defaultValue={o.text} required className={field} /></label>

@@ -5,8 +5,10 @@ import {
   ACCEPTED_EXTENSIONS,
   MAX_UPLOAD_BYTES,
   flagLabel,
+  isKnownFlag,
   reviewErrorMessage,
   uploadErrorMessage,
+  uploadFieldsError,
   uploadFileError,
   type ReviewErrorKey,
   type UploadErrorKey,
@@ -47,6 +49,22 @@ test("flagLabel: an unknown flag code gets the generic label, never the raw code
     assert.equal(flagLabel(t, "made_up_flag"), t.errors.unknownFlag);
     assert.notEqual(flagLabel(t, "made_up_flag"), "made_up_flag");
   }
+});
+
+test("isKnownFlag: codes with a dedicated label are known, anything else is not", () => {
+  for (const lang of ["ar", "en"] as const) {
+    const t = DICTIONARIES[lang];
+    assert.ok(isKnownFlag(t, "quote_not_found"), `${lang} quote_not_found`);
+    assert.ok(isKnownFlag(t, "needs_human"), `${lang} needs_human`);
+    assert.ok(!isKnownFlag(t, "made_up_flag"), `${lang} made_up_flag`);
+  }
+});
+
+test("uploadFieldsError: a bad documentId gets its own key, other field failures stay generic", () => {
+  assert.equal(uploadFieldsError([{ path: ["documentId"] }]), "docIdFormat");
+  assert.equal(uploadFieldsError([{ path: ["title"] }]), "fields");
+  assert.equal(uploadFieldsError([{ path: ["title"] }, { path: ["documentId"] }]), "docIdFormat");
+  assert.equal(uploadFieldsError([]), "fields");
 });
 
 test("every upload and review error key resolves to a message in both dictionaries", () => {

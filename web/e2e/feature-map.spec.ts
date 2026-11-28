@@ -116,6 +116,12 @@ test.describe("F03 upload: expected failures are one short translated sentence",
       await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileType);
       await expect(page).toHaveURL(/\/admin$/);
       await expect(page.locator("html")).toHaveAttribute("dir", dir);
+      // An expected error keeps the admin's input: no React 19 form-action reset.
+      await expect(form.locator('input[name="title"]')).toHaveValue("Verify upload message");
+      await expect(form.locator('input[name="documentId"]')).toHaveValue(`verify-upload-message-${lang}`);
+      // Nothing was saved: a fresh /admin does not list the rejected document.
+      await page.goto("/admin");
+      await expect(page.getByText(`verify-upload-message-${lang}`)).toHaveCount(0);
     });
 
     row(`an unknown page shows the translated not-found message (${lang})`, async (page) => {

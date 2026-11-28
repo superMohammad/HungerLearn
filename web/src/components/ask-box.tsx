@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { askAction, type AskState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 
@@ -13,7 +13,15 @@ export function AskBox() {
   const [state, action, pending] = useActionState(askAction, INITIAL);
   return (
     <div>
-      <form action={action} className="flex flex-wrap gap-2">
+      <form
+        action={action}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          startTransition(() => action(new FormData(form)));
+        }}
+        className="flex flex-wrap gap-2"
+      >
         <label htmlFor="question" className="sr-only">{a.label}</label>
         <input
           id="question"

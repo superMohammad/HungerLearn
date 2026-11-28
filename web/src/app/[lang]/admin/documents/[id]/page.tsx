@@ -13,7 +13,7 @@ import type { Dict } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
-import { flagLabel } from "@/lib/user-messages";
+import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
@@ -197,7 +197,8 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {pkg.flags.map((f, i) => (
                     <p key={i} className="flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember">
                       <WarnIcon />
-                      <span className="font-semibold">{flagLabel(t, f.type)}</span>
+                      <span className="font-semibold" title={f.type}>{flagLabel(t, f.type)}</span>
+                      {isKnownFlag(t, f.type) ? null : <code dir="ltr" className="text-xs font-normal text-ink-soft">{f.type}</code>}
                       <span dir="auto">{f.note}</span>
                     </p>
                   ))}

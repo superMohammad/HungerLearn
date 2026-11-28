@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { uploadNewDocument, uploadNewVersion, type UploadState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 import { LANGUAGES, ROLES } from "@/lib/types";
@@ -23,7 +23,17 @@ export function NewDocumentForm() {
   const d = t.admin.docs;
   const [state, action, pending] = useActionState(uploadNewDocument, IDLE);
   return (
-    <form action={action} className="mt-4 grid gap-4">
+    // Submitting through startTransition (not the form action) keeps React 19 from resetting the
+    // uncontrolled fields when the action returns an expected error.
+    <form
+      action={action}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        startTransition(() => action(new FormData(form)));
+      }}
+      className="mt-4 grid gap-4"
+    >
       <label className="block text-sm font-medium">
         {d.docTitle}
         <input name="title" required minLength={3} dir="auto" className={field} placeholder={d.docTitlePlaceholder} />
@@ -72,7 +82,15 @@ export function NewVersionForm({ documentId, running, nextUploadNumber }: { docu
   const d = t.admin.doc;
   const [state, action, pending] = useActionState(uploadNewVersion.bind(null, documentId), IDLE);
   return (
-    <form action={action} className="mt-5 border-t border-line pt-4">
+    <form
+      action={action}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        startTransition(() => action(new FormData(form)));
+      }}
+      className="mt-5 border-t border-line pt-4"
+    >
       <label className="block text-sm font-medium">
         {d.newVersion(nextUploadNumber)}
         <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className="mt-1 w-full text-sm file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1" />

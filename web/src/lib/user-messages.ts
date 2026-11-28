@@ -8,7 +8,7 @@ import type { Dict } from "@/lib/i18n";
  */
 
 /** Expected upload failures: keys under `errors.upload`, plus the shared `errors.fields`. */
-export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "fields";
+export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "docIdFormat" | "fields";
 /** Expected review failures: keys under `errors.review`, plus the shared `errors.fields`. */
 export type ReviewErrorKey = "status" | "flags" | "lessonEdit" | "optionCount" | "clauseMissing" | "fields";
 
@@ -27,6 +27,16 @@ export function uploadFileError(fileName: string, sizeBytes: number): UploadErro
 /** The flag's label in the UI language; an unknown flag code gets the generic reviewer label. */
 export function flagLabel(t: Dict, flagType: string): string {
   return t.admin.review.flag[flagType] ?? t.errors.unknownFlag;
+}
+
+/** Whether the flag code has a dedicated label; unknown ones also show the raw code in the UI. */
+export function isKnownFlag(t: Dict, flagType: string): boolean {
+  return t.admin.review.flag[flagType] !== undefined;
+}
+
+/** A bad documentId gets its own message; any other invalid field stays generic. */
+export function uploadFieldsError(issues: readonly { path: readonly PropertyKey[] }[]): UploadErrorKey {
+  return issues.some((issue) => issue.path[0] === "documentId") ? "docIdFormat" : "fields";
 }
 
 export function uploadErrorMessage(t: Dict, key: UploadErrorKey): string {

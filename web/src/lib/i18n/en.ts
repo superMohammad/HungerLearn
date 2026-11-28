@@ -39,6 +39,7 @@ export const en: Dict = {
       fileSize: "The file is empty or too large — upload one up to 20 MB.",
       fileMissing: "Choose a file to upload.",
       processing: "This manual is still processing — wait for it to finish, then upload.",
+      docIdFormat: "Use lowercase letters, digits and dashes for the ID.",
     },
     review: {
       status: "This item's status changed — reload the page and try again.",
@@ -50,8 +51,8 @@ export const en: Dict = {
     answer: "Your answer couldn't be saved — try again.",
     ask: "Couldn't answer that question — try rephrasing it.",
     askLength: "Write a question of 3–300 characters.",
-    pipeline: "Processing failed — upload the file again.",
-    video: "The video failed to render — add any missing clips, then retry.",
+    pipeline: "Processing failed — check the technical details or contact your administrator.",
+    video: "The video couldn't be produced — check the technical details, then retry.",
   },
   labels: {
     role: { courier: "Delivery courier", employee: "Operations & support", partner: "Partner (restaurant or café)" },

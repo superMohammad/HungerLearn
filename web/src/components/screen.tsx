@@ -79,8 +79,9 @@ function Question({ spec }: { spec: QuestionScreen }) {
         const outcome = await answerAction({ itemId: spec.itemId, answer, confidence });
         if (outcome.ok) setResult(outcome.result);
         else setFailed(true);
-      } catch {
+      } catch (error) {
         // The action logs and returns a key for expected failures; this is a transport-level failure.
+        console.error("answer submit failed", { itemId: spec.itemId, error });
         setFailed(true);
       }
     });

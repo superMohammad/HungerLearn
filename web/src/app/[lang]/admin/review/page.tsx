@@ -13,7 +13,7 @@ import type { Dict } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import type { Clause, LessonItem, QuestionItem, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
-import { flagLabel } from "@/lib/user-messages";
+import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function itemTitle(item: TrainingItem): string {
   return item.kind === "lesson" ? item.payload.title : item.payload.prompt;
@@ -147,12 +147,19 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone="neutral">{t.labels.kind[item.kind]}</Pill>
         <Pill tone={item.status === "published" ? "brand" : "neutral"}>{t.labels.status[item.status]}</Pill>
-        {item.flags.map((f) => <Pill key={f} tone="warn"><WarnIcon />{flagLabel(t, f)}</Pill>)}
+        {item.flags.map((f) => (
+          <Pill key={f} tone="warn">
+            <WarnIcon />
+            <span title={f}>{flagLabel(t, f)}</span>
+            {isKnownFlag(t, f) ? null : <code dir="ltr" className="font-normal opacity-75">{f}</code>}
+          </Pill>
+        ))}
       </div>
       {item.judgeReason !== "" ? <p className="mt-2 text-sm text-ink-soft">{r.judgeNote}<span dir="auto">{item.judgeReason}</span></p> : null}
       {pkg.flags.map((f, i) => (
         <p key={i} className="mt-2 flex items-start gap-2 rounded-xl bg-ember-bg p-2 text-sm text-ember">
-          <span className="font-semibold">{flagLabel(t, f.type)}</span>
+          <span className="font-semibold" title={f.type}>{flagLabel(t, f.type)}</span>
+          {isKnownFlag(t, f.type) ? null : <code dir="ltr" className="text-xs font-normal text-ink-soft">{f.type}</code>}
           <span dir="auto">{f.note}</span>
         </p>
       ))}

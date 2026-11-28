@@ -19,7 +19,7 @@ import { checkCredentials, createLearnerAccount, emailTaken, isAuthErrorKey, Sig
 import { endSession, getSession, requireAdmin, requireLearner, startSession } from "@/lib/session";
 import { DEFAULT_LANGUAGE, isLanguage, LANG_COOKIE } from "@/lib/i18n";
 import { LANGUAGES, ROLES, type Language } from "@/lib/types";
-import { uploadFileError, type ReviewErrorKey, type UploadErrorKey } from "@/lib/user-messages";
+import { uploadFieldsError, uploadFileError, type ReviewErrorKey, type UploadErrorKey } from "@/lib/user-messages";
 
 // ---------------------------------------------------------------- accounts
 
@@ -126,7 +126,7 @@ export async function uploadNewDocument(_previous: UploadState, formData: FormDa
     language: formData.get("language"),
     partnerType: formData.get("role") === "partner" ? formData.get("partnerType") : null,
   });
-  if (!fields.success) return { error: "fields" };
+  if (!fields.success) return { error: uploadFieldsError(fields.error.issues) };
   const file = uploadFile(formData);
   if (!file.ok) return { error: file.key };
   await upsertDocument(fields.data);
@@ -248,7 +248,7 @@ export async function answerAction(input: { itemId: string; answer: unknown; con
     const learner = await getLearner(learnerId);
     return { ok: true, result: await gradeAnswer(learner, parsed.data.itemId, parsed.data.answer, parsed.data.confidence) };
   } catch (error) {
-    console.error("grading failed", { learnerId, itemId: parsed.data.itemId, error: error instanceof Error ? error.message : String(error) });
+    console.error("grading failed", { learnerId, itemId: parsed.data.itemId, error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
     return { ok: false, key: "answer" };
   }
 }
@@ -266,7 +266,7 @@ export async function askAction(_previous: AskState, formData: FormData): Promis
     return { kind: "ok", result: await askReadiness(question.data) };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    console.error("readiness ask failed", { question: question.data, error: detail });
+    console.error("readiness ask failed", { question: question.data, error: detail, stack: error instanceof Error ? error.stack : undefined });
     return { kind: "error", key: "ask", detail };
   }
 }

@@ -33,6 +33,18 @@ export function canPublishWithFlags(flags: readonly string[]): boolean {
   return !flags.some((flag) => BLOCKING_FLAGS.includes(flag));
 }
 
+/** Flags a human edit cannot recompute, so they survive it: a model request for a human, and a bad clause ref. */
+const CARRIED_AFTER_EDIT: readonly string[] = ["needs_human", "unknown_clause_ref"];
+
+/**
+ * The flags of an edited item: the recomputed ones, plus the flags the edit cannot re-check (needs_human,
+ * unknown_clause_ref) carried over from before, so editing a question never silently clears a block.
+ */
+export function flagsAfterEdit(previous: readonly string[], recomputed: readonly string[]): string[] {
+  const carried = previous.filter((flag) => CARRIED_AFTER_EDIT.includes(flag));
+  return [...new Set([...recomputed, ...carried])];
+}
+
 /** The items that the rule does not let a trainer approve and publish. */
 export function blockedFromPublishing<T extends { flags: readonly string[] }>(
   items: readonly T[],

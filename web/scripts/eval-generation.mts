@@ -57,7 +57,7 @@ function pct(x: number | null): string {
 function line(label: string, s: Summary): string {
   return `${label.padEnd(8)} items ${String(s.items).padStart(4)}  citation accuracy ${pct(s.citation_accuracy.normalized)} (exact ${pct(s.citation_accuracy.exact)})  `
     + `silent failures ${s.silent_failures} (digits ${s.silent_failures_by_check.quote_digits_differ ?? 0})  publishable with failed check ${s.publishable_with_failed_check}  `
-    + `procedures ${s.procedures} (failed ${s.procedures_failed}, skipped ${s.packages_skipped})`;
+    + `publishable with advisory flag ${s.publishable_with_advisory_flag}  procedures ${s.procedures} (failed ${s.procedures_failed}, skipped ${s.packages_skipped})`;
 }
 
 async function main(): Promise<void> {

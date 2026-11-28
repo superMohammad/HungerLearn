@@ -7,8 +7,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { ResolvedItem } from "@/lib/generation";
-import { initialItemState } from "@/lib/publication-rules";
-import { foldDigits, quoteInClause } from "@/lib/text";
+import { BLOCKING_FLAGS, initialItemState } from "@/lib/publication-rules";
+import { foldDigits, quoteInClause, quoteTooShort } from "@/lib/text";
 import type { Clause, HlDocument, ItemStatus, LessonPayload, PackageStatus } from "@/lib/types";
 
 // ---------------------------------------------------------------- dataset (dev originals only)
@@ -155,8 +155,10 @@ export type ScoredItem = {
   failed_checks: string[];
   /** Marked verified (no warning for the trainer) but failing a check. */
   silent_failure: boolean;
-  /** Failing a check while canPublishWithFlags still lets a trainer approve and publish it. */
+  /** A blocking flag or an eval-only citation failure that the rule would still let a trainer publish. */
   publishable_with_failed_check: boolean;
+  /** Publishable, and every flag the item carries is advisory (no blocking flag, no eval-only citation failure). */
+  publishable_with_advisory_flag: boolean;
   judge_reason: string;
 };
 
@@ -189,10 +191,9 @@ function digitsDiffer(quote: string, clauseQuote: string): boolean {
   return (quote.match(DIGIT_RUN) ?? []).some((run) => !printsNumber(clauseQuote, run));
 }
 
-/** Exact: the trimmed quote appears verbatim in the clause, so printed digits must match. */
+/** Exact: the trimmed quote appears verbatim in the clause (same 3-word minimum as quoteInClause), so printed digits must match. */
 function exactInClause(quote: string, clauseQuote: string): boolean {
-  const q = quote.trim();
-  return q.length >= 3 && clauseQuote.includes(q);
+  return !quoteTooShort(quote) && clauseQuote.includes(quote.trim());
 }
 
 function citationsOf(item: ResolvedItem): { stableId: string | null; quote: string }[] {
@@ -223,6 +224,10 @@ export function scoreProcedure(outcome: ProcedureOutcome, canPublish: (flags: re
     const digits = inexact.some((c) => digitsDiffer(c.quote, c.clause));
     const other = inexact.some((c) => !exactInClause(foldDigits(c.quote), foldDigits(c.clause)));
     const failed = [...state.flags, ...(digits ? ["quote_digits_differ"] : []), ...(other ? ["quote_not_exact"] : [])];
+    const hasBlockingFlag = state.flags.some((f) => BLOCKING_FLAGS.includes(f));
+    const hasAdvisoryFlag = state.flags.some((f) => !BLOCKING_FLAGS.includes(f));
+    const evalOnlyFailure = digits || other;
+    const publishable = canPublish(state.flags);
     return {
       kind: item.kind,
       ordinal: item.ordinal,
@@ -231,7 +236,8 @@ export function scoreProcedure(outcome: ProcedureOutcome, canPublish: (flags: re
       citations,
       failed_checks: failed,
       silent_failure: state.status === "verified" && failed.length > 0,
-      publishable_with_failed_check: failed.length > 0 && canPublish(state.flags),
+      publishable_with_failed_check: publishable && (hasBlockingFlag || evalOnlyFailure),
+      publishable_with_advisory_flag: publishable && !hasBlockingFlag && !evalOnlyFailure && hasAdvisoryFlag,
       judge_reason: item.judgeReason,
     };
   });
@@ -251,6 +257,8 @@ export type Summary = {
   /** Silent failures by failed check (quote_digits_differ, quote_not_exact, …); an item can count under several. */
   silent_failures_by_check: Record<string, number>;
   publishable_with_failed_check: number;
+  /** Publishable items whose only flags are advisory (warnings, not errors). */
+  publishable_with_advisory_flag: number;
   /** Items per failed check, over every item with a failed check. */
   failed_check_counts: Record<string, number>;
 };
@@ -287,6 +295,7 @@ export function summarize(procedures: ScoredProcedure[]): Summary {
     silent_failures: items.filter((i) => i.silent_failure).length,
     silent_failures_by_check: countChecks(items.filter((i) => i.silent_failure)),
     publishable_with_failed_check: items.filter((i) => i.publishable_with_failed_check).length,
+    publishable_with_advisory_flag: items.filter((i) => i.publishable_with_advisory_flag).length,
     failed_check_counts: countChecks(items),
   };
 }

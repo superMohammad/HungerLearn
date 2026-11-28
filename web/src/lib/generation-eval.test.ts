@@ -111,7 +111,28 @@ test("the number flag is advisory (publishable) while quote_too_short blocks, an
   ]);
   const s = summarize([scoreProcedure(items, canPublishWithFlags)]);
   assert.deepEqual(s.failed_check_counts, { number_not_in_source: 1, quote_too_short: 1 });
-  assert.equal(s.publishable_with_failed_check, 1, "number_not_in_source is advisory; only quote_too_short blocks");
+  assert.equal(s.publishable_with_failed_check, 0, "quote_too_short blocks; the advisory number flag is counted apart");
+  assert.equal(s.publishable_with_advisory_flag, 1, "the number-not-in-source item's only flag is advisory");
+});
+
+test("an item whose only flags are advisory counts as publishable-with-advisory-flag, not as a failed check", () => {
+  const s = summarize([scoreProcedure(outcome([question("أرسل بلاغ «تأخر الاستلام»", ["missing_misconception"])]), canPublishWithFlags)]);
+  assert.equal(s.publishable_with_advisory_flag, 1);
+  assert.equal(s.publishable_with_failed_check, 0);
+});
+
+test("an eval-only citation failure the rule still publishes counts as publishable-with-failed-check, not advisory", () => {
+  // The quote prints 15, the clause ١٥: it passes the app's check (no flag) but fails the exact check.
+  const s = summarize([scoreProcedure(outcome([question("بعد 15 دقيقة من تسجيل الوصول", [])]), canPublishWithFlags)]);
+  assert.equal(s.publishable_with_failed_check, 1);
+  assert.equal(s.publishable_with_advisory_flag, 0);
+});
+
+test("a one-word quote present in the clause is not an exact citation (the same 3-word minimum as quoteInClause)", () => {
+  const clause: Clause = { ...CW02, quote: "استلم الطلب من الفرع." };
+  const [item] = scoreProcedure({ ...outcome([question("استلم", [])]), clauses: [clause, CW03] }, canPublishWithFlags).items;
+  assert.equal(item.citations[0].normalized, false, "quoteInClause refuses a one-word quote");
+  assert.equal(item.citations[0].exact, false, "exactInClause uses the same 3-word minimum");
 });
 
 test("a clean item that passes every check is neither a failure nor counted as publishable-with-failure", () => {

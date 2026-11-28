@@ -77,6 +77,14 @@ test("numbersInText skips list markers (1. / 2) / #3) but keeps decimals and tim
   assert.deepEqual(numbersInText("10:30"), ["10:30"], "a time is not a list marker");
 });
 
+test("numbersInText known limits: a number glued to an Arabic letter is skipped; a comma splits runs; . and : differ", () => {
+  assert.deepEqual(numbersInText("و15"), [], "known limit: و15 reads as a letter-digit token and is skipped");
+  assert.deepEqual(numbersInText("1,000"), ["1", "000"], "a comma is not a decimal separator; the two runs are read apart");
+  assert.deepEqual(numbersInText("10.30"), ["10.30"]);
+  assert.deepEqual(numbersInText("10:30"), ["10:30"]);
+  assert.deepEqual(numbersNotInSource("10.30", "10:30"), ["10.30"], "a decimal and a time are different numbers");
+});
+
 test("questionRuleText checks only the rule the question teaches: correct options, order and feedback, not distractors or scene", () => {
   const payload = question({
     scene: "You waited 12 minutes.",

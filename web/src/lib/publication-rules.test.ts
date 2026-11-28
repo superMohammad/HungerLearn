@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCKING_FLAGS, blockedFromPublishing, canPublishWithFlags, initialItemState } from "./publication-rules";
+import { BLOCKING_FLAGS, blockedFromPublishing, canPublishWithFlags, flagsAfterEdit, initialItemState } from "./publication-rules";
 
 test("a generated item with no flags is verified; any flag makes it a draft", () => {
   assert.deepEqual(initialItemState("ok", []), { flags: [], status: "verified" });
@@ -41,4 +41,12 @@ test("blockedFromPublishing lists every item the rule rejects, so approving a pa
   assert.deepEqual(blockedFromPublishing(items).map((i) => i.id), ["b", "c"]);
   const strict = (flags: readonly string[]): boolean => !flags.includes("quote_not_found");
   assert.deepEqual(blockedFromPublishing(items, strict).map((i) => i.id), ["b", "c"]);
+});
+
+test("an edit keeps needs_human and unknown_clause_ref, which it cannot recompute", () => {
+  assert.deepEqual(flagsAfterEdit(["needs_human"], []), ["needs_human"], "an edit keeps needs_human");
+  assert.deepEqual(flagsAfterEdit(["needs_human", "unknown_clause_ref"], ["quote_too_short"]), ["quote_too_short", "needs_human", "unknown_clause_ref"]);
+  assert.deepEqual(flagsAfterEdit(["quote_not_found"], []), [], "a recomputable flag is dropped when the edit clears it");
+  assert.deepEqual(flagsAfterEdit([], ["number_not_in_source"]), ["number_not_in_source"]);
+  assert.deepEqual(flagsAfterEdit(["needs_human"], ["needs_human"]), ["needs_human"], "no duplicate when both carry it");
 });

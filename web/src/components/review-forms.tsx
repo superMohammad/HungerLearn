@@ -48,7 +48,7 @@ export function OverrideApproveForm({ itemId }: { itemId: string }) {
   return (
     <ReviewForm action={approveOverrideAction.bind(null, itemId)} className="grid gap-2">
       <label className="text-sm font-medium" htmlFor="override-reason">{r.overrideReason}</label>
-      <input id="override-reason" name="reason" dir="auto" required maxLength={500} placeholder={r.overridePlaceholder} className={field} />
+      <input id="override-reason" name="reason" dir="auto" required minLength={10} maxLength={500} placeholder={r.overridePlaceholder} className={field} />
       <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-brand px-5 font-bold text-brand hover:bg-surface-2">{r.approveOverride}</button>
     </ReviewForm>
   );

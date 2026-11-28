@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { generateProcedureAction, publishAction } from "@/app/actions";
+import { generateProcedureAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ensureAdmin } from "@/components/guard";
+import { PublishForm } from "@/components/publish-form";
 import { Card, CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
@@ -56,7 +57,6 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const statusOf = new Map((report?.clauses ?? []).filter((c) => c.stable_id !== null).map((c) => [c.stable_id as string, c]));
   const generatingTitles = new Set(jobs.filter((j) => j.status === "running" && j.step.startsWith("generate:")).map((j) => j.step.slice(9)));
   const approved = items.filter((i) => i.status === "approved").length;
-  const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
   const isV2 = report !== null && report.old_version_id !== null;
 
   return (
@@ -97,13 +97,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
           <p className="mt-1 text-sm text-ink-soft">
             {d.approvedWaiting}<span className="num text-ink">{approved}</span>{d.onlyPublished}
           </p>
-          {publish !== null ? (
-            <form action={publish} className="mt-3">
-              <button type="submit" disabled={approved === 0} className="min-h-11 w-full cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50">
-                {d.publish(approved)}
-              </button>
-            </form>
-          ) : null}
+          {versionId !== null ? <PublishForm documentId={documentId} versionId={versionId} approved={approved} /> : null}
           <NewVersionForm key={versions.length} documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
       </div>

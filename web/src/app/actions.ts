@@ -14,7 +14,7 @@ import { AnswerSchema } from "@/lib/question-rules";
 import { askReadiness, type AskResult } from "@/lib/readiness";
 import { queueLessonVideo } from "@/lib/media";
 import { getDocument, getItem, getLearner, getProcedure, hasRunningJob, nextVersionId, upsertDocument } from "@/lib/repo";
-import { approveItem, approveItemWithOverride, approvePackage, editQuestion, publishApproved, rejectPackage } from "@/lib/review";
+import { approveItem, approveItemWithOverride, approvePackage, editQuestion, publishApproved, rejectPackage, type PublishOutcome } from "@/lib/review";
 import { checkCredentials, createLearnerAccount, emailTaken, isAuthErrorKey, SignInSchema, SignUpSchema, type AuthErrorKey } from "@/lib/accounts";
 import { endSession, getSession, requireAdmin, requireLearner, startSession } from "@/lib/session";
 import { DEFAULT_LANGUAGE, isLanguage, LANG_COOKIE } from "@/lib/i18n";
@@ -233,11 +233,15 @@ export async function rerenderVideoAction(itemId: string): Promise<void> {
   revalidatePath("/admin/review");
 }
 
-export async function publishAction(documentId: string, versionId: string): Promise<void> {
+/** Publish confirmation: how many items went live and how many blocked approvals were held back. */
+export type PublishState = PublishOutcome;
+
+export async function publishAction(documentId: string, versionId: string): Promise<PublishState> {
   const { actor } = await requireAdmin();
-  await publishApproved(documentId, versionId, actor);
+  const outcome = await publishApproved(documentId, versionId, actor);
   revalidatePath(`/admin/documents/${documentId}`);
   revalidatePath("/admin/review");
+  return outcome;
 }
 
 // ---------------------------------------------------------------- stage 4: learn

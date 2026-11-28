@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { carriesOver, changeLines, clauseStatuses } from "@/lib/carry-over";
 import { getComparison, listClauses, listVersionIssues, runDocproc } from "@/lib/docproc";
 import { zeroClausesError } from "@/lib/docproc-issues";
-import { buildPackage, groupProcedures, nameProcedure } from "@/lib/generation";
+import { buildPackage, groupProcedures, nameProcedure, type GeneratedPackage } from "@/lib/generation";
 import { flagAffectedLearners } from "@/lib/learning";
 import { copyLessonVideo, queueLessonVideo } from "@/lib/media";
 import { initialItemState } from "@/lib/publication-rules";
@@ -48,23 +48,19 @@ export async function recordQueued(documentId: string, versionId: string): Promi
 // ---------------------------------------------------------------- stage 2: one package per procedure
 
 /**
- * Generates, verifies, and stores the training package of one procedure. The package, its items and their
- * events are written in one transaction, so a failure halfway leaves no partial package; the lesson videos
- * are queued only after it commits.
+ * Writes a package, its items and their events in one transaction, so a failure halfway (e.g. an item that
+ * violates a CHECK constraint) leaves no partial package. Returns the lesson items whose videos the caller
+ * queues after the commit. No LLM here: the package is already built, so a DB test can exercise this alone.
  */
-export async function generatePackageFor(procedureId: string, reviewerFeedback: string): Promise<void> {
-  const procedure = await getProcedure(procedureId);
-  const doc = await getDocument(procedure.documentId);
-  const clauses = await listClauses(doc.documentId, procedure.versionId);
-  const pkg = await buildPackage(doc, procedure, clauses, reviewerFeedback);
-  const lessons = await sql().begin(async (tx) => {
+export async function storePackage(doc: HlDocument, procedure: Procedure, pkg: GeneratedPackage): Promise<{ id: string; payload: LessonPayload }[]> {
+  return sql().begin(async (tx) => {
     const [row] = await tx<{ id: string }[]>`
       INSERT INTO training_packages (procedure_id, document_id, version_id, procedure_key, role, language, status, skip_reason,
                                      flags, resource_requests, ideas)
       VALUES (${procedure.id}, ${doc.documentId}, ${procedure.versionId}, ${procedure.procedureKey}, ${doc.role}, ${doc.language},
               ${pkg.status}, ${pkg.skipReason}, ${tx.json(pkg.flags)}, ${tx.json(pkg.resourceRequests)}, ${tx.json(pkg.ideas)})
       RETURNING id`;
-    const queued: { id: string; payload: LessonPayload }[] = [];
+    const lessons: { id: string; payload: LessonPayload }[] = [];
     for (const item of pkg.items) {
       const { flags, status } = initialItemState(pkg.status, item.flags);
       const [inserted] = await tx<{ id: string }[]>`
@@ -77,11 +73,31 @@ export async function generatePackageFor(procedureId: string, reviewerFeedback: 
       await tx`
         INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
         VALUES (${inserted.id}, 'ai:generator', 'generated', NULL, ${status}, ${procedure.versionId}, ${flags.join(",")})`;
-      if (item.kind === "lesson") queued.push({ id: inserted.id, payload: item.payload as LessonPayload });
+      if (item.kind === "lesson") lessons.push({ id: inserted.id, payload: item.payload as LessonPayload });
     }
-    return queued;
+    return lessons;
   });
-  for (const lesson of lessons) await queueLessonVideo(lesson.id, doc, lesson.payload);
+}
+
+/**
+ * Generates, verifies, and stores the training package of one procedure, then queues its lesson videos.
+ * Every video is queued even if one fails; the first failure is then thrown with the count of failures.
+ */
+export async function generatePackageFor(procedureId: string, reviewerFeedback: string): Promise<void> {
+  const procedure = await getProcedure(procedureId);
+  const doc = await getDocument(procedure.documentId);
+  const clauses = await listClauses(doc.documentId, procedure.versionId);
+  const pkg = await buildPackage(doc, procedure, clauses, reviewerFeedback);
+  const lessons = await storePackage(doc, procedure, pkg);
+  const errors: unknown[] = [];
+  for (const lesson of lessons) {
+    try {
+      await queueLessonVideo(lesson.id, doc, lesson.payload);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) throw new Error(`${errors.length} of ${lessons.length} lesson videos failed to queue`, { cause: errors[0] });
 }
 
 /** Background wrapper used by the admin's per-procedure "generate" button. */

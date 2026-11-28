@@ -10,7 +10,7 @@ import type { Dict } from "@/lib/i18n";
 /** Expected upload failures: keys under `errors.upload`, plus the shared `errors.fields`. */
 export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "docIdFormat" | "fields";
 /** Expected review failures: keys under `errors.review`, plus the shared `errors.fields`. */
-export type ReviewErrorKey = "status" | "flags" | "overrideReason" | "lessonEdit" | "optionCount" | "clauseMissing" | "fields";
+export type ReviewErrorKey = "status" | "flags" | "overrideReason" | "notBlocked" | "lessonEdit" | "optionCount" | "clauseMissing" | "fields";
 
 export const ACCEPTED_EXTENSIONS: ReadonlySet<string> = new Set([".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"]);
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;

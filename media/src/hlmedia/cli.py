@@ -32,7 +32,8 @@ def _needs_visual(shot: Shot) -> bool:
     return shot.clip_file is not None and not Path(shot.clip_file).is_file()
 
 
-def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None) -> RenderResult:
+def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None, visuals_concurrency: int) -> RenderResult:
+    """`visuals_concurrency`: generated shots requested at once (HLMEDIA_API_CONCURRENCY)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()
     missing = [i for i, s in enumerate(spec.shots) if _needs_visual(s)]
@@ -44,7 +45,7 @@ def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None) -
     if narrated and spec.language != "ar":
         raise ValueError("Lesson narration is Arabic only; English shots must have narration=null")
 
-    with ThreadPoolExecutor(max_workers=max(1, len(missing))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(visuals_concurrency, len(missing)))) as pool:
         # Hosted visuals download while the narration is made; each is cached, so a re-render is free.
         pending: dict[int, Future[Path]] = {
             i: pool.submit(visuals.generate, shot_prompt(spec.shots[i].visual, spec.shots[i].clip_tags,
@@ -94,7 +95,8 @@ def main() -> None:
     args = parser.parse_args()
     settings = load_settings(os.environ)
     spec = RenderSpec.model_validate(json.loads(args.spec.read_text(encoding="utf-8")))
-    result = render(spec, args.out_dir, make_tts(settings), make_visuals(settings, args.cache_dir))
+    concurrency = settings.api.concurrency if settings.api is not None else 1
+    result = render(spec, args.out_dir, make_tts(settings), make_visuals(settings, args.cache_dir), concurrency)
     args.result.write_text(result.model_dump_json(indent=2), encoding="utf-8")
     print(result.model_dump_json())
 

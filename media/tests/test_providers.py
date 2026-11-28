@@ -11,7 +11,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
+import subprocess
+
 from hlmedia.cli import render
+from hlmedia.http import ApiCallError
 from hlmedia.settings import load_settings
 from hlmedia.spec import RenderSpec
 from hlmedia.tts import SAMPLE_RATE
@@ -29,6 +32,13 @@ def _client(handler) -> httpx.Client:
 
 def _pcm(samples: list[int]) -> bytes:
     return np.asarray(samples, dtype="<i2").tobytes()
+
+
+def _mp4_bytes(tmp_path: Path) -> bytes:
+    clip = tmp_path / "tiny.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x334455:s=64x64:r=24:d=1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    return clip.read_bytes()
 
 
 def _png_bytes() -> bytes:
@@ -144,6 +154,7 @@ def test_image_visual_is_cached_by_prompt_and_size(tmp_path: Path):
 
 def test_video_visual_polls_the_job_then_downloads_the_clip(tmp_path: Path):
     polls = {"n": 0}
+    mp4 = _mp4_bytes(tmp_path)
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
@@ -154,11 +165,53 @@ def test_video_visual_polls_the_job_then_downloads_the_clip(tmp_path: Path):
             polls["n"] += 1
             return httpx.Response(200, json={"id": "vid_1", "status": "completed" if polls["n"] >= 2 else "in_progress"})
         assert request.url.path == "/v1/videos/vid_1/content"
-        return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42")
+        return httpx.Response(200, content=mp4)
 
-    source = VideoVisuals(_client(handler), "https://api.example/v1", "k", "sora-2", 0, 0.0, tmp_path, 0.0, 10)
+    source = VideoVisuals(_client(handler), "https://api.example/v1", "k", "sora-2", 0, 0.0, tmp_path / "cache", 0.0, 10)
     clip = source.generate("a partner seals a bag", "landscape", 3.5)
-    assert clip.suffix == ".mp4" and clip.read_bytes().endswith(b"ftypmp42") and polls["n"] == 2
+    assert clip.suffix == ".mp4" and clip.read_bytes() == mp4 and polls["n"] == 2
+
+
+def test_a_paid_create_that_may_have_been_taken_is_not_sent_twice(tmp_path: Path):
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(500, text="internal error after accepting")
+
+    source = ImageVisuals(_client(handler), "https://api.example/v1", "k", "gpt-image-1", 3, 0.0, tmp_path)
+    with pytest.raises(ApiCallError, match="500"):
+        source.generate("x", "portrait", 3.0)
+    assert calls["n"] == 1
+
+
+def test_a_rate_limited_create_is_retried(tmp_path: Path):
+    replies = iter([httpx.Response(429, text="slow down"),
+                    httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(_png_bytes()).decode()}]})])
+    source = ImageVisuals(_client(lambda request: next(replies)), "https://api.example/v1", "k", "m", 2, 0.0, tmp_path)
+    assert source.generate("x", "portrait", 3.0).is_file()
+
+
+def test_a_download_that_is_not_an_image_is_not_cached_and_hides_the_signed_url(tmp_path: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json={"data": [{"url": "https://cdn.example/img.png?sig=SECRET"}]})
+        return httpx.Response(200, text="<html>expired</html>")
+
+    source = ImageVisuals(_client(handler), "https://api.example/v1", "k", "m", 0, 0.0, tmp_path)
+    with pytest.raises(ApiCallError, match="not an image"):
+        source.generate("x", "portrait", 3.0)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_errors_never_carry_a_signed_query_string():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="expired")
+
+    from hlmedia.http import request as http_request
+    with pytest.raises(ApiCallError) as err:
+        http_request(_client(handler), "GET", "https://cdn.example/clip.mp4?sig=SECRET", {}, None, None, 0, 0.0, "download")
+    assert "SECRET" not in str(err.value) and "https://cdn.example/clip.mp4" in str(err.value)
 
 
 def test_failed_video_job_raises_with_its_error(tmp_path: Path):
@@ -216,13 +269,13 @@ def _spec(missing_clip: str) -> RenderSpec:
 def test_visuals_off_keeps_failing_on_a_missing_clip_before_any_tts(tmp_path: Path):
     tts = _ToneTts()
     with pytest.raises(FileNotFoundError, match="CL-X.mp4"):
-        render(_spec(str(tmp_path / "CL-X.mp4")), tmp_path / "out", tts, None)
+        render(_spec(str(tmp_path / "CL-X.mp4")), tmp_path / "out", tts, None, 1)
     assert tts.calls == 0
 
 
 def test_a_missing_clip_becomes_a_generated_shot_and_is_reported(tmp_path: Path):
     visuals = _StillVisuals(tmp_path)
-    result = render(_spec(str(tmp_path / "CL-X.mp4")), tmp_path / "out", _ToneTts(), visuals)
+    result = render(_spec(str(tmp_path / "CL-X.mp4")), tmp_path / "out", _ToneTts(), visuals, 2)
     assert result.generated_shots == [0]
     assert Path(result.video).is_file() and result.duration_s >= 5.0
     assert "Do not show: bag handed over first" in visuals.prompts[0]
@@ -231,8 +284,8 @@ def test_a_missing_clip_becomes_a_generated_shot_and_is_reported(tmp_path: Path)
 def test_a_human_clip_wins_over_generation(tmp_path: Path):
     clip = tmp_path / "CL-X.mp4"
     visuals = _StillVisuals(tmp_path)
-    render(_spec(str(tmp_path / "missing.mp4")), tmp_path / "first", _ToneTts(), visuals)  # makes a real mp4 to reuse
+    render(_spec(str(tmp_path / "missing.mp4")), tmp_path / "first", _ToneTts(), visuals, 2)  # makes a real mp4 to reuse
     (tmp_path / "first" / "shot_1.mp4").rename(clip)
     visuals.prompts.clear()
-    result = render(_spec(str(clip)), tmp_path / "out", _ToneTts(), visuals)
+    result = render(_spec(str(clip)), tmp_path / "out", _ToneTts(), visuals, 2)
     assert result.generated_shots == [] and visuals.prompts == []

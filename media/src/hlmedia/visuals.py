@@ -18,8 +18,9 @@ from typing import Literal, Protocol
 
 import httpx
 
-from hlmedia.http import BODY_CHARS, json_of, request
+from hlmedia.http import BODY_CHARS, ApiCallError, create, json_of, request
 from hlmedia.settings import MediaSettings
+from hlmedia.video import probe_seconds
 
 Orientation = Literal["portrait", "landscape"]
 
@@ -54,6 +55,37 @@ def _cache_path(cache_dir: Path, parts: list[str], suffix: str) -> Path:
     return cache_dir / f"{key}{suffix}"
 
 
+IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+
+
+def _is_image(data: bytes) -> bool:
+    return data.startswith(IMAGE_MAGIC) or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+
+
+def _cache_image(path: Path, data: bytes, what: str) -> Path:
+    """Only a real PNG/JPEG/WebP enters the cache: an error page served with 200 would be reused forever."""
+    if not _is_image(data):
+        raise ApiCallError(f"{what}: the response is not an image ({len(data)} bytes, starts {data[:16]!r}); not cached")
+    return _write_atomic(path, data)
+
+
+def _cache_video(path: Path, data: bytes, what: str) -> Path:
+    """Only a clip ffprobe can read enters the cache (two renders asking for the same shot never see half a file)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
+    tmp.write_bytes(data)
+    try:
+        seconds = probe_seconds(tmp)
+    except RuntimeError as e:
+        tmp.unlink()
+        raise ApiCallError(f"{what}: the downloaded clip is not a readable video ({len(data)} bytes); not cached: {e}") from e
+    if seconds <= 0:
+        tmp.unlink()
+        raise ApiCallError(f"{what}: the downloaded clip has no duration; not cached")
+    os.replace(tmp, path)
+    return path
+
+
 def _write_atomic(path: Path, data: bytes) -> Path:
     """Two renders asking for the same shot never see a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,17 +111,17 @@ class ImageVisuals:
             return path
         what = f"image model={self.model} size={size}"
         body = {"model": self.model, "prompt": prompt, "size": size, "n": 1}
-        data = json_of(request(self.client, "POST", f"{self.base}/images/generations", self.headers, body, None,
-                               self.max_retries, self.backoff_s, what), what)
+        data = json_of(create(self.client, f"{self.base}/images/generations", self.headers, body,
+                              self.max_retries, self.backoff_s, what), what)
         try:
             item = data["data"][0]
         except (KeyError, IndexError, TypeError) as e:
             raise RuntimeError(f"{what}: no image in the response ({e!r}): {str(data)[:BODY_CHARS]}") from e
         if item.get("b64_json"):
-            return _write_atomic(path, base64.b64decode(item["b64_json"]))
+            return _cache_image(path, base64.b64decode(item["b64_json"]), what)
         if item.get("url"):  # a signed download link: no API key on it
             r = request(self.client, "GET", item["url"], {}, None, None, self.max_retries, self.backoff_s, f"{what} download")
-            return _write_atomic(path, r.content)
+            return _cache_image(path, r.content, what)
         raise RuntimeError(f"{what}: the response has neither b64_json nor url: {str(data)[:BODY_CHARS]}")
 
 
@@ -111,8 +143,8 @@ class VideoVisuals:
             return path
         what = f"video model={self.model} size={size} seconds={length}"
         body = {"model": self.model, "prompt": prompt, "size": size, "seconds": str(length)}
-        job = json_of(request(self.client, "POST", f"{self.base}/videos", self.headers, body, None,
-                              self.max_retries, self.backoff_s, what), what)
+        job = json_of(create(self.client, f"{self.base}/videos", self.headers, body,
+                             self.max_retries, self.backoff_s, what), what)
         job_id = str(job.get("id", ""))
         if job_id == "":
             raise RuntimeError(f"{what}: the create response has no job id: {str(job)[:BODY_CHARS]}")
@@ -120,7 +152,7 @@ class VideoVisuals:
             if job.get("status") in ("completed", "succeeded"):
                 r = request(self.client, "GET", f"{self.base}/videos/{job_id}/content", self.headers, None, None,
                             self.max_retries, self.backoff_s, f"{what} job={job_id} download")
-                return _write_atomic(path, r.content)
+                return _cache_video(path, r.content, what)
             if job.get("status") in ("failed", "cancelled", "expired"):
                 error = job.get("error")
                 detail = error.get("message", error) if isinstance(error, dict) else error

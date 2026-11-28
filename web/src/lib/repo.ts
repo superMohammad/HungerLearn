@@ -36,6 +36,13 @@ export async function getDocument(documentId: string): Promise<HlDocument> {
   return toDocument(rows[0]);
 }
 
+/** Every document, newest first: the upload form derives unique ids from these, and the review queue filters by them. */
+export async function listDocuments(): Promise<HlDocument[]> {
+  const rows = await sql()<DocumentRow[]>`
+    SELECT document_id, title, role, partner_type, language, current_version_id FROM hl_documents ORDER BY created_at DESC`;
+  return rows.map(toDocument);
+}
+
 export async function upsertDocument(doc: Omit<HlDocument, "currentVersionId">): Promise<void> {
   await sql()`
     INSERT INTO hl_documents (document_id, title, role, partner_type, language)

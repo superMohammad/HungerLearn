@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { DICTIONARIES } from "@/lib/i18n";
+import { Suspense, type ReactNode } from "react";
+import { LangSwitch } from "@/components/lang-switch";
+import { DICTIONARIES, otherLanguage } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
 
 /** Small presentational building blocks shared by every page (server components). */
@@ -21,6 +22,8 @@ export type NavLink = { href: string; label: string };
 /**
  * Site header, sticky, never wraps; the nav scrolls sideways on narrow screens. The logo always sits
  * at the top right: first child in RTL, and the row is reversed in LTR (the nav keeps its own order).
+ * `persona` (the account menu: name, then sign out) streams in after the session read; the language switch
+ * is static and sits at the outer edge, next to sign out, in both languages.
  */
 export async function TopBar({ links, persona }: { links: NavLink[]; persona: ReactNode }) {
   const lang = await getLang();
@@ -38,7 +41,10 @@ export async function TopBar({ links, persona }: { links: NavLink[]; persona: Re
             </Link>
           ))}
         </nav>
-        <div className="shrink-0">{persona}</div>
+        <div className={`flex shrink-0 items-center gap-2 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
+          <Suspense fallback={null}>{persona}</Suspense>
+          <LangSwitch to={otherLanguage(lang)} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
+        </div>
       </div>
     </header>
   );

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { BrandPhoto, hasBrandPhoto } from "@/components/brand-photo";
 import { AccountMenu } from "@/components/persona";
 import { CheckIcon, TopBar } from "@/components/ui";
@@ -59,7 +58,7 @@ export default async function Landing() {
   ];
   return (
     <>
-      <TopBar links={nav} persona={<Suspense fallback={null}><AccountMenu /></Suspense>} />
+      <TopBar links={nav} persona={<AccountMenu />} />
       <main>
         <section className="relative overflow-hidden">
           <div aria-hidden="true" className="absolute -top-40 end-[-10rem] size-[34rem] rounded-full bg-accent/25 blur-3xl" />
@@ -193,7 +192,7 @@ export default async function Landing() {
               <p className="mt-2 text-on-accent/80">{l.ctaBody}</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link href="/signup" className="inline-flex min-h-13 items-center rounded-2xl bg-brand px-7 text-lg font-bold text-white hover:bg-ink">{l.startNow}</Link>
+              <Link href="/signup" className="inline-flex min-h-13 items-center rounded-2xl bg-brand px-7 text-lg font-bold text-bg hover:opacity-90">{l.startNow}</Link>
               <Link href="/signin" className="inline-flex min-h-13 items-center rounded-2xl border-2 border-brand px-7 text-lg font-bold text-brand hover:bg-accent-strong">{t.common.signIn}</Link>
             </div>
           </div>

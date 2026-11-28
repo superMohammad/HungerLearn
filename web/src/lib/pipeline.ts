@@ -187,7 +187,8 @@ async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersion
       continue;
     }
     await generatePackageFor(next.id, "");
-    // Stored with the notification, so it is written in the document's language like the training itself.
+    // Kept as the record of what changed for these learners, in the document's language. The learner page does not
+    // show this text: it builds its notice from the needs_refresh mastery rows, in the UI language.
     const labels = DICTIONARIES[doc.language].reasons;
     const lines = changeLines(report, new Set([...old.stableIds, ...next.stableIds]), labels);
     const message = `${labels.update(old.title, newVersionId)}\n${lines.join("\n")}`;

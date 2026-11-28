@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { AccountMenu } from "@/components/persona";
 import { TopBar } from "@/components/ui";
 import { getDict } from "@/lib/i18n-server";
@@ -13,7 +12,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]/adm
   ];
   return (
     <>
-      <TopBar links={links} persona={<Suspense fallback={null}><AccountMenu /></Suspense>} />
+      <TopBar links={links} persona={<AccountMenu />} />
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-8">{children}</main>
     </>
   );

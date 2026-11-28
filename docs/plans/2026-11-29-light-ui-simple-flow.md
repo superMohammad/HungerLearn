@@ -21,7 +21,10 @@ Post-demo feedback (2026-11-28): "better UI with a light background instead of b
 - **Replace the deep-brown blocks:**
   - Landing journey band and footer: light bands with a yellow rule.
   - Sign-in side panel: photo with a light scrim and brown text.
-  - Phone mock-up and level card: white with a brown border.
+  - Phone mock-up and level card: white with a light border (`border-ink/10`, `border-line`).
+  - Readiness page: the overall-readiness block becomes a white card with a yellow top rule.
+- **Header:** the name comes first, then the language switch and sign out side by side, with sign out at the outer edge in both languages. The language switch also renders while the account menu is still loading.
+- **Learner "What changed?" notice:** built at render time from the learner's procedures that need a refresher, in the UI language, with a link to the What-changed lesson (`?changes=1`). Before, it showed a message stored at upload time in the document's language, so it stayed Arabic in the English UI. The stored notification rows are still written as the record of the change.
   - The `--night*` tokens are removed, so nothing can bring brown blocks back.
 - **Rewrite `docs/design-identity.md`** to describe the identity the app actually uses: light, HungerStation colours, Arabic-first, IBM Plex Sans Arabic, mono numbers, Naskh for source quotes, slide-in panels, no traffic-light colours.
   - The `AGENTS.md` "Frontend design rules" line still says "Obsidian, dark-first, cyan". It is a High-risk path, so it changes in a separate one-line PR for Mohammad.
@@ -47,7 +50,7 @@ Post-demo feedback (2026-11-28): "better UI with a light background instead of b
 
 - Unit tests written first: `documentIdFromFileName` and `pipelineStage`.
 - `node scripts/check.mjs web` passes.
-- `node scripts/verify-app.mjs F01 F02 F03 F06 F08` in AR and EN. F04 and F07 need a live LLM and are checked by hand on the dev database.
+- `node scripts/verify-app.mjs F01 F02 F03 F06 F08` in AR and EN. F05 (learner refresh notice) runs in CI, because it needs a disposable database. F04 and F07 need a live LLM and are checked by hand on the dev database.
 - Before and after full-page screenshots of the landing, sign-in, admin, document, review and learner pages in AR and EN, plus learner mobile, and the sign-in page with the OS in dark mode.
 - Fresh-context `reviewer` pass with all must-fix findings resolved.
 - Eval delta: n/a. No prompt, model, pipeline or docproc change.

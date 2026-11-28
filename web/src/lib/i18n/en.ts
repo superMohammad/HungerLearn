@@ -38,8 +38,8 @@ export const en: Dict = {
       fileType: "Unsupported file type — upload PDF, Word, text, or an image.",
       fileSize: "The file is empty or too large — upload one up to 20 MB.",
       fileMissing: "Choose a file to upload.",
-      processing: "This manual is still processing — wait for it to finish, then upload.",
-      docIdFormat: "Use lowercase letters, digits and dashes for the ID.",
+      processing: "This manual is still processing — wait for it to finish, then upload the new version.",
+      docIdFormat: "Use 3+ lowercase letters, digits and dashes for the ID.",
     },
     review: {
       status: "This item's status changed — reload the page and try again.",
@@ -51,7 +51,7 @@ export const en: Dict = {
     answer: "Your answer couldn't be saved — try again.",
     ask: "Couldn't answer that question — try rephrasing it.",
     askLength: "Write a question of 3–300 characters.",
-    pipeline: "Processing failed — check the technical details or contact your administrator.",
+    pipeline: "Processing failed — check the technical details, then upload again.",
     video: "The video couldn't be produced — check the technical details, then retry.",
   },
   labels: {

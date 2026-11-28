@@ -124,6 +124,32 @@ test.describe("F03 upload: expected failures are one short translated sentence",
       await expect(page.getByText(`verify-upload-message-${lang}`)).toHaveCount(0);
     });
 
+    row(`a 5 MB file reaches the upload action and gets the form's own answer (${lang})`, async (page) => {
+      // Over Next's default 1 MB server-action body limit; a title over 200 characters makes the action answer
+      // with its "fields" key instead of saving, so nothing is uploaded or processed.
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("x".repeat(201));
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.fields, { timeout: 30_000 });
+    });
+
+    row(`a file over 20 MB is refused before it is sent (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload size");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(25 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileSize);
+    });
+
     row(`an unknown page shows the translated not-found message (${lang})`, async (page) => {
       await useLanguage(page, lang);
       const response = await page.goto(`/${lang}/no-such-page`);

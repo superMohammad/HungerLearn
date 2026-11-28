@@ -101,7 +101,7 @@ async function startPipeline(documentId: string, versionId: string, filePath: st
     try {
       await runUploadPipeline(documentId, versionId, filePath, queuedJobId);
     } catch (error) {
-      console.error("upload pipeline failed", { documentId, versionId, error: error instanceof Error ? error.message : String(error) });
+      console.error("upload pipeline failed", { documentId, versionId, error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
     }
   });
 }
@@ -176,7 +176,7 @@ export async function rejectPackageAction(packageId: string, _previous: ReviewSt
     try {
       await rejectPackage(packageId, actor, reason.data);
     } catch (error) {
-      console.error("package regeneration failed", { packageId, error: error instanceof Error ? error.message : String(error) });
+      console.error("package regeneration failed", { packageId, error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
     }
   });
   redirect("/admin/review");
@@ -208,7 +208,7 @@ export async function generateProcedureAction(procedureId: string): Promise<void
     try {
       await runGeneration(procedureId, "");
     } catch (error) {
-      console.error("package generation failed", { procedureId, error: error instanceof Error ? error.message : String(error) });
+      console.error("package generation failed", { procedureId, error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
     }
   });
   revalidatePath(`/admin/documents/${procedure.documentId}`);

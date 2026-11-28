@@ -104,7 +104,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
               </button>
             </form>
           ) : null}
-          <NewVersionForm documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
+          <NewVersionForm key={versions.length} documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
       </div>
 

@@ -5,14 +5,15 @@ import { ensureLearner } from "@/components/guard";
 import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { levelFor } from "@/lib/compose";
 import { branchName } from "@/lib/i18n";
-import { getDict } from "@/lib/i18n-server";
+import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
+import { nameFor } from "@/lib/names";
 import { getLearner } from "@/lib/repo";
 
 async function LearnerHome() {
   await connection();
   const learnerId = await ensureLearner();
-  const [learner, t] = await Promise.all([getLearner(learnerId), getDict()]);
+  const [learner, t, lang] = await Promise.all([getLearner(learnerId), getDict(), getLang()]);
   const progress = await learnerProgress(learner);
   // Built from the learner's procedures at render time, so the notice follows the UI language.
   const updated = progress.filter((p) => p.state === "needs_refresh");
@@ -21,7 +22,7 @@ async function LearnerHome() {
 
   return (
     <>
-      <PageHeader eyebrow={`${t.labels.role[learner.role]} · ${branchName(t, learner.branch)}`} title={t.learn.greeting(learner.name)}>
+      <PageHeader eyebrow={`${t.labels.role[learner.role]} · ${branchName(t, learner.branch)}`} title={t.learn.greeting(nameFor({ en: learner.name, ar: learner.nameAr }, lang))}>
         {t.learn.intro}
       </PageHeader>
 

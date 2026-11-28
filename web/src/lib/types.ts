@@ -154,7 +154,10 @@ export type HlDocument = {
 
 export type Learner = {
   learnerId: string;
+  /** English name (required, primary). */
   name: string;
+  /** Optional Arabic name, shown in the Arabic UI. */
+  nameAr: string | null;
   role: Role;
   branch: string;
   language: Language;

@@ -22,8 +22,6 @@ export type ServerEnv = {
   trainingPromptPath: string;
   /** Ollama server; its models are unloaded before GPU video renders. */
   ollamaUrl: string;
-  /** Shared password of the seeded demo accounts, shown on the sign-in page of this local MVP. */
-  demoPassword: string;
 };
 
 function required(name: string): string {
@@ -52,6 +50,5 @@ export function serverEnv(): ServerEnv {
     uploadDir: required("UPLOAD_DIR"),
     trainingPromptPath: required("TRAINING_PROMPT_PATH"),
     ollamaUrl: required("OLLAMA_URL"),
-    demoPassword: required("DEMO_PASSWORD"),
   };
 }

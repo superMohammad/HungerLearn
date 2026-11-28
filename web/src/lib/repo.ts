@@ -210,19 +210,19 @@ export async function getLessonVideo(itemId: string): Promise<LessonVideo | null
 
 // ---------------------------------------------------------------- learners
 
-type LearnerRow = { learner_id: string; name: string; role: Role; branch: string; language: Language; device: Learner["device"] };
+type LearnerRow = { learner_id: string; name: string; name_ar: string | null; role: Role; branch: string; language: Language; device: Learner["device"] };
 
 function toLearner(r: LearnerRow): Learner {
-  return { learnerId: r.learner_id, name: r.name, role: r.role, branch: r.branch, language: r.language, device: r.device };
+  return { learnerId: r.learner_id, name: r.name, nameAr: r.name_ar, role: r.role, branch: r.branch, language: r.language, device: r.device };
 }
 
 export async function listLearners(): Promise<Learner[]> {
-  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, role, branch, language, device FROM learners ORDER BY learner_id`;
+  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, name_ar, role, branch, language, device FROM learners ORDER BY learner_id`;
   return rows.map(toLearner);
 }
 
 export async function getLearner(learnerId: string): Promise<Learner> {
-  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, role, branch, language, device FROM learners WHERE learner_id = ${learnerId}`;
+  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, name_ar, role, branch, language, device FROM learners WHERE learner_id = ${learnerId}`;
   if (rows.length === 0) throw new Error(`Unknown learner_id=${learnerId}`);
   return toLearner(rows[0]);
 }

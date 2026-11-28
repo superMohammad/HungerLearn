@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { signOut } from "@/app/actions";
 import { LangSwitch } from "@/components/lang-switch";
 import { otherLanguage } from "@/lib/i18n";
+import { nameFor } from "@/lib/names";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { getLearner } from "@/lib/repo";
 import { getSession } from "@/lib/session";
@@ -33,7 +34,7 @@ export async function AccountMenu() {
   return (
     <div className={`flex items-center gap-4 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
       <Link href={session.kind === "admin" ? "/admin" : "/learn"} className="hidden text-start leading-tight sm:block">
-        <span className="block text-sm font-semibold" dir="auto">{session.displayName}</span>
+        <span className="block text-sm font-semibold" dir="auto">{nameFor(session.displayName, lang)}</span>
         <span className="block text-xs text-ink-soft">{subtitle}</span>
       </Link>
       <form action={signOut} className={`flex items-center gap-2 ${lang === "ar" ? "" : "flex-row-reverse"}`}>

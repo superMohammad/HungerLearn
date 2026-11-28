@@ -257,6 +257,7 @@ test("badgesFor: one badge per mastered procedure, none while in training or nee
     { procedureKey: "e", state: "mastered" as const },
   ];
   assert.deepEqual(badgesFor(progress).map((p) => p.procedureKey), ["a", "e"]);
+  assert.equal(badgesFor(progress)[0], progress[0], "the same objects, not copies");
   assert.deepEqual(badgesFor([]), []);
 });
 

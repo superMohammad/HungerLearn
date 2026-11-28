@@ -16,6 +16,7 @@ async function LearnerHome() {
   const [progress, notifications] = await Promise.all([learnerProgress(learner), listNotifications(learnerId)]);
   // One list for the count and the markers: a badge is a procedure whose mastery row is "mastered".
   const badges = badgesFor(progress);
+  const earned = new Set(badges.map((b) => `${b.documentId}/${b.procedureKey}`));
   const level = levelFor(badges.length, progress.length);
 
   return (
@@ -56,7 +57,7 @@ async function LearnerHome() {
                 <span className="block text-lg font-bold">{p.title}</span>
                 <span className="text-sm text-ink-soft">{p.documentTitle}</span>
               </span>
-              {badges.includes(p) ? (
+              {earned.has(`${p.documentId}/${p.procedureKey}`) ? (
                 <span data-testid="badge-earned"><Pill tone="brand"><BadgeIcon />{t.learn.badgeEarned}</Pill></span>
               ) : (
                 <Pill tone={p.state === "needs_refresh" ? "warn" : "neutral"}>

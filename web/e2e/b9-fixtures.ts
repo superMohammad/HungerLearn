@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { assertDisposable, type Spec } from "./b7-fixtures";
+import { assertDisposable, ensureComparisons, type Spec } from "./b7-fixtures";
 
 /**
  * B9 browser fixtures: a learner who passed two procedures of one document on upload 1 (two badges, saved
@@ -54,10 +54,7 @@ export class B9Fixtures {
     const changed = `${documentId}-changed`;
     const unchanged = `${documentId}-unchanged`;
     this.documents.push(documentId);
-    // docproc owns `comparisons` (-/docproc/src/docproc/storage/schema_postgres.sql); CI's web job has no docproc.
-    await db`CREATE TABLE IF NOT EXISTS comparisons (
-               document_id TEXT NOT NULL, new_version_id TEXT NOT NULL, old_version_id TEXT, complete BOOLEAN NOT NULL,
-               report JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (document_id, new_version_id))`;
+    await ensureComparisons(db);
     await db`INSERT INTO hl_documents (document_id, title, role, language, current_version_id)
              VALUES (${documentId}, ${spec.title}, ${spec.role}, ${spec.language}, 'v1')`;
     await this.publish(spec, documentId, "v1", changed, spec.procedureTitle, 0);
@@ -87,9 +84,16 @@ export class B9Fixtures {
     await db.begin(async (tx) => {
       await tx`UPDATE training_items SET status = 'outdated' WHERE document_id = ${s.documentId} AND version_id = 'v1'`;
       await tx`UPDATE hl_documents SET current_version_id = 'v2' WHERE document_id = ${s.documentId}`;
-      await tx`UPDATE mastery SET version_id = CASE WHEN state = 'needs_refresh' THEN version_id ELSE 'v2' END,
+      // Same statements as flagAffectedLearners (src/lib/learning.ts), which e2e cannot import (server-only).
+      const flagged = await tx<{ learner_id: string }[]>`
+        UPDATE mastery SET version_id = CASE WHEN state = 'needs_refresh' THEN version_id ELSE 'v2' END,
                  state = 'needs_refresh', updated_at = now()
-               WHERE document_id = ${s.documentId} AND procedure_key = ${s.changed} AND state IN ('mastered', 'in_progress', 'needs_refresh')`;
+        WHERE document_id = ${s.documentId} AND procedure_key = ${s.changed} AND state IN ('mastered', 'in_progress', 'needs_refresh')
+        RETURNING learner_id`;
+      for (const { learner_id: learnerId } of flagged) {
+        await tx`INSERT INTO notifications (learner_id, document_id, version_id, message)
+                 VALUES (${learnerId}, ${s.documentId}, 'v2', ${spec.procedureTitle})`;
+      }
     });
   }
 

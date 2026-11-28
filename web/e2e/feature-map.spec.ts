@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
+import { EMAILS } from "../src/lib/demo-personas";
 import { DICTIONARIES } from "../src/lib/i18n";
 import type { Role } from "../src/lib/types";
 import { B9Fixtures } from "./b9-fixtures";
@@ -198,7 +199,6 @@ test.describe("F05 what changed before the new exam (B7)", () => {
     return s;
   }
 
-
   for (const c of CASES) {
     for (const { lang, dir } of LANGS) {
       row(`${c.doc}: What changed shows only the changed clauses, before the lesson (${lang} UI)`, async (page) => {
@@ -283,17 +283,20 @@ test.describe("F05 what changed before the new exam (B7)", () => {
  */
 test.describe("F05 badges: one per mastered procedure, rechecked after an update (B9)", () => {
   const BADGE_CASES = [
-    { lang: "ar", spec: COURIER, keepTitle: "بدء حساب الانتظار عند الوصول للفرع", email: "nasser@hungerlearn.test", learnerId: "HL-103" },
-    { lang: "en", spec: EMPLOYEE, keepTitle: "Opening a delay case", email: "turki@hungerlearn.test", learnerId: "HL-205" },
+    { lang: "ar", spec: COURIER, keepTitle: "بدء حساب الانتظار عند الوصول للفرع", email: EMAILS["HL-103"], learnerId: "HL-103" },
+    { lang: "en", spec: EMPLOYEE, keepTitle: "Opening a delay case", email: EMAILS["HL-205"], learnerId: "HL-205" },
   ] as const;
   let fixtures: B9Fixtures | undefined;
   test.beforeAll(() => { fixtures = new B9Fixtures(); });
   test.afterAll(async () => { await fixtures?.cleanup(); });
 
-  /** The Badges number on /learn equals the markers shown; returns that number. */
+  /** The Badges number on /learn equals the markers shown (both re-read until they agree); returns that number. */
   async function badgeTotal(page: Page): Promise<number> {
-    const markers = await page.getByTestId("badge-earned").count();
-    await expect(page.getByTestId("badge-count")).toHaveText(new RegExp(`^${markers}/\\d+$`));
+    let markers = -1;
+    await expect(async () => {
+      markers = await page.getByTestId("badge-earned").count();
+      await expect(page.getByTestId("badge-count")).toHaveText(new RegExp(`^${markers}/\\d+$`), { timeout: 1000 });
+    }).toPass();
     return markers;
   }
 

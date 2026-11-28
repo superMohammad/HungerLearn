@@ -14,9 +14,9 @@ The competitor research (W4) puts these in the frontline-training tools (EdApp/S
 
 ## Design
 
-### Data (migration `005_sessions_sharing_knowledge.sql`)
+### Data (migrations `007_training_sessions.sql`, `008_share_links.sql`, `009_knowledge_base.sql`, one per PR)
 
-Numbered 005 because `004` is taken by `feat/api-provider-media`.
+Numbered from 007 because 004 is on `feat/api-provider-media`, and 005/006 are on `feat/english-names` (names and translated titles).
 
 | Table | Columns | Notes |
 |---|---|---|
@@ -64,7 +64,7 @@ No grants change for `hl_readonly`. `readiness_v` is not touched (W7b, the `conf
 ### Rollback
 
 - **Code:** revert the PRs. The share route and KB UI disappear, and existing tables stay unused.
-- **Data:** a down script `005_down.sql` (in the PR, not run automatically) drops the four new tables. Nothing else references them.
+- **Data:** each PR's description carries its down statements (`DROP TABLE IF EXISTS …`), which are not run automatically. Nothing else references the new tables.
 - **Emergency:** `UPDATE share_links SET revoked_at = now()` kills every link at once.
 
 ## Verification

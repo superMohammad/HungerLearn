@@ -1,8 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { LangSwitch } from "@/components/lang-switch";
-import { DICTIONARIES, otherLanguage } from "@/lib/i18n";
+import { DICTIONARIES } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
 
 /** Small presentational building blocks shared by every page (server components). */
@@ -26,7 +25,6 @@ export type NavLink = { href: string; label: string };
 export async function TopBar({ links, persona }: { links: NavLink[]; persona: ReactNode }) {
   const lang = await getLang();
   const t = DICTIONARIES[lang];
-  const other = otherLanguage(lang);
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
       <div className={`mx-auto flex h-16 max-w-7xl flex-nowrap items-center gap-4 px-4 sm:gap-8 sm:px-8 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
@@ -40,10 +38,7 @@ export async function TopBar({ links, persona }: { links: NavLink[]; persona: Re
             </Link>
           ))}
         </nav>
-        <div className="flex shrink-0 items-center gap-2">
-          <LangSwitch to={other} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
-          {persona}
-        </div>
+        <div className="shrink-0">{persona}</div>
       </div>
     </header>
   );

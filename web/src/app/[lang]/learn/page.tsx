@@ -6,14 +6,16 @@ import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui
 import { levelFor } from "@/lib/compose";
 import { branchName } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
-import { learnerProgress, listNotifications } from "@/lib/learning";
+import { learnerProgress } from "@/lib/learning";
 import { getLearner } from "@/lib/repo";
 
 async function LearnerHome() {
   await connection();
   const learnerId = await ensureLearner();
   const [learner, t] = await Promise.all([getLearner(learnerId), getDict()]);
-  const [progress, notifications] = await Promise.all([learnerProgress(learner), listNotifications(learnerId)]);
+  const progress = await learnerProgress(learner);
+  // Built from the learner's procedures at render time, so the notice follows the UI language.
+  const updated = progress.filter((p) => p.state === "needs_refresh");
   const mastered = progress.filter((p) => p.state === "mastered");
   const level = levelFor(mastered.length, progress.length);
 
@@ -34,12 +36,15 @@ async function LearnerHome() {
         </div>
       </section>
 
-      {notifications.length > 0 ? (
+      {updated.length > 0 ? (
         <section className="mb-6 grid gap-3" aria-label={t.learn.updatesAria}>
-          {notifications.map((n) => (
-            <div key={n.id} className="rounded-3xl border border-ember bg-ember-bg p-5 text-ink">
+          {updated.map((p) => (
+            <div key={`${p.documentId}/${p.procedureKey}`} className="rounded-3xl border border-ember bg-ember-bg p-5 text-ink">
               <p className="flex items-center gap-2 font-bold text-ember"><WarnIcon />{t.learn.whatChanged}</p>
-              <p className="mt-2 whitespace-pre-line text-sm" dir="auto">{n.message}</p>
+              <p className="mt-2"><bdi className="font-semibold" dir="auto">{p.title}</bdi> · {t.learn.updatedNote}</p>
+              <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="mt-3 inline-flex min-h-11 items-center rounded-2xl border border-ember px-4 text-sm font-bold text-ember hover:bg-surface">
+                {t.learn.seeChanges}
+              </Link>
             </div>
           ))}
         </section>

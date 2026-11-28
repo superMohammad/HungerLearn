@@ -247,6 +247,8 @@ export const ar = {
     badges: "الشارات",
     updatesAria: "تحديثات",
     whatChanged: "ما الذي تغيّر؟",
+    updatedNote: "تحدّث هذا الإجراء. راجع التغييرات قبل اختبارك القادم.",
+    seeChanges: "اعرض ما تغيّر",
     yourProcedures: "إجراءاتك",
     nothingPublished: "لا يوجد تدريب منشور لفئتك حتى الآن.",
     loadingHome: "جارٍ تحميل تدريبك…",

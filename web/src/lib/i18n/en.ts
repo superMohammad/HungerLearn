@@ -241,6 +241,8 @@ export const en: Dict = {
     badges: "Badges",
     updatesAria: "Updates",
     whatChanged: "What changed?",
+    updatedNote: "This procedure was updated. Review the changes before your next exam.",
+    seeChanges: "See what changed",
     yourProcedures: "Your procedures",
     nothingPublished: "There's no training published for your role yet.",
     loadingHome: "Loading your training…",

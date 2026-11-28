@@ -99,7 +99,8 @@ class OpenAICompatEmbedder:
 
     Sends `dimensions` so models with Matryoshka output (text-embedding-3, gemini-embedding) return
     `dim`-sized vectors that fit the existing pgvector column; a server that ignores it is caught by the
-    size check instead of being stored.
+    size check instead of being stored. `model_id` names the model and size, not the gateway: the same
+    model behind two gateways returns the same vectors, so they share the stored cache on purpose.
     """
 
     def __init__(self, client: httpx.Client, base_url: str, model: str, api_key: str, dim: int, batch: int,

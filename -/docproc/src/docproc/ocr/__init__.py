@@ -19,6 +19,9 @@ def make_ocr(settings: Settings, ocr_json: str | None = None) -> OCRAdapter:
         return OpenAIVisionOCR(httpx.Client(timeout=settings.llm_timeout_s), settings.ocr_base_url, settings.ocr_model,
                                settings.ocr_api_key, settings.llm_max_retries, settings.api_backoff_s)
     if settings.ocr == "ovis":
+        if settings.ocr_concurrency != 1:  # one GPU model: pages from several threads would share it unsafely
+            raise ValueError(f"DOCPROC_OCR=ovis runs one page at a time; set DOCPROC_OCR_CONCURRENCY=1 "
+                             f"(got {settings.ocr_concurrency})")
         from docproc.ocr.ovis import OvisOCR
 
         return OvisOCR(settings.ovis_model)

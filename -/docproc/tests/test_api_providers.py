@@ -14,6 +14,8 @@ import pytest
 from docproc.concurrency import map_ordered
 from docproc.config import Settings
 from docproc.embeddings import OpenAICompatEmbedder, make_embedder
+from docproc.llm.openai_compat import OpenAICompatExtractor
+from docproc.models import Block, Section
 from docproc.ocr import OCRPageRequest, make_ocr
 from docproc.ocr.base import PLAIN_OCR_PROMPT
 from docproc.ocr.openai_vision import OpenAIVisionOCR
@@ -168,3 +170,36 @@ def test_concurrent_extraction_equals_sequential(make_app, fixtures_dir, tmp_pat
     _, r_par = run_pair(parallel, fixtures_dir / "policy_v1.pdf", fixtures_dir / "policy_v2.pdf")
     assert r_par.summary == r_seq.summary
     assert [(c.status, c.stable_id) for c in r_par.clauses] == [(c.status, c.stable_id) for c in r_seq.clauses]
+
+
+# ---------------------------------------------------------------- extraction LLM under load
+
+
+def _section() -> Section:
+    return Section(section_id="s1", heading_path=["1. Pickup"], heading="1. Pickup",
+                   blocks=[Block(text="Show the order code before taking the bag.", index=0, page=1)])
+
+
+def test_extractor_backs_off_on_a_rate_limit_then_succeeds(monkeypatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr("docproc.http_retry.time.sleep", sleeps.append)
+    replies = iter([httpx.Response(429, text="slow down"), httpx.Response(429, text="slow down"),
+                    httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"clauses": []})}}]})])
+    extractor = OpenAICompatExtractor("https://api.example/v1", "m", "k", 30.0, 2, "", 1.5)
+    extractor.transport = httpx.MockTransport(lambda request: next(replies))
+    assert extractor.extract(_section()) == []
+    assert sleeps == [1.5, 3.0]
+
+
+def test_extractor_raises_with_status_body_and_section_after_retries():
+    extractor = OpenAICompatExtractor("https://api.example/v1", "m", "k", 30.0, 1, "", 0.0)
+    extractor.transport = httpx.MockTransport(lambda request: httpx.Response(503, text="overloaded"))
+    with pytest.raises(RuntimeError) as err:
+        extractor.extract(_section())
+    assert "503" in str(err.value) and "overloaded" in str(err.value) and "section=s1" in str(err.value)
+
+
+def test_ovis_cannot_run_pages_in_parallel():
+    s = Settings(_env_file=None, ocr="ovis", ocr_concurrency=2)
+    with pytest.raises(ValueError, match="DOCPROC_OCR_CONCURRENCY"):
+        make_ocr(s)

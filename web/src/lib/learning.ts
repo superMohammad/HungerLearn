@@ -43,9 +43,9 @@ export async function listAttempts(learnerId: string, documentId: string, versio
 
 /** `changesAvailable`: the learner is being re-checked and has a "What changed" lesson (reachable with ?changes=1). */
 export type LearnScreen =
-  | { kind: "screen"; spec: ScreenSpec; title: string; changesAvailable: boolean }
-  | { kind: "mastered"; title: string }
-  | { kind: "empty"; title: string };
+  | { kind: "screen"; spec: ScreenSpec; title: string; titleTranslation: string | null; changesAvailable: boolean }
+  | { kind: "mastered"; title: string; titleTranslation: string | null }
+  | { kind: "empty"; title: string; titleTranslation: string | null };
 
 /**
  * Composes the learner's next screen for one procedure. Mode "lesson" shows the lesson; "questions"
@@ -95,12 +95,12 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   ]);
   const lesson = items.find((i): i is LessonItem => i.kind === "lesson");
   const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
-  if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title };
+  if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   const refreshing = stored !== null && stored.state === "needs_refresh" && uploadNumber(versionId) >= uploadNumber(stored.versionId);
   const changes = refreshing ? await whatChanged(doc, procedureKey, procedure.title, stored.versionId, versionId) : null;
   const changesAvailable = changes !== null;
   if (changes !== null && (mode === "changes" || (mode === "auto" && attempts.length === 0))) {
-    return { kind: "screen", spec: changes, title: procedure.title, changesAvailable };
+    return { kind: "screen", spec: changes, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
   if (mode === "changes") mode = "auto";
   const video = lesson === undefined ? null : await getLessonVideo(lesson.id);
@@ -110,7 +110,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   // Courier on a phone sees the lesson video on every question screen, so "auto" skips the separate lesson.
   const layout = preferredLayout(learner.role, learner.device);
   if (lessonSpec !== null && (mode === "lesson" || (mode === "auto" && attempts.length === 0 && !skipsLessonInAuto(layout, ready, questions.length)))) {
-    return { kind: "screen", spec: lessonSpec, title: procedure.title, changesAvailable };
+    return { kind: "screen", spec: lessonSpec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
 
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
@@ -121,11 +121,11 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     questions.filter((q) => q.kind === "exam").map(asStep),
     attempts,
   );
-  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title };
+  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
   const q = questions.find((x) => x.id === step.itemId) as QuestionItem;
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
-  return { kind: "screen", spec, title: procedure.title, changesAvailable };
+  return { kind: "screen", spec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
 }
 
 export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };

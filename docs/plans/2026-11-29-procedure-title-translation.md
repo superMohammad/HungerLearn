@@ -23,14 +23,17 @@ Procedure titles are training content, extracted in the document's language. An 
 | Threat | Mitigation | Check |
 |---|---|---|
 | A wrong translation misleads a learner | The original title is always shown first. The translation is secondary, styled as a subtitle, and never used for grading or citations. | Review the screenshots, and the backfill output for the 3 v3 documents. |
-| LLM output injects markup or ids | Rendered as React text. The checker refuses ids and wrong-script answers. | `title-translation.test.ts`. |
-| A translation failure breaks uploads silently | Its own pipeline job: a failure is shown on the document page with the friendly line and the technical details. | Code review of `pipeline.ts`. |
+| LLM output injects markup or ids, or breaks the CHECK | Rendered as React text. The checker refuses ids, wrong-script, duplicate and out-of-range answers, so they are retried. All rows are written in one transaction. | `title-translation.test.ts`. |
+| A translation failure breaks uploads, or keeps learners on an old version whose items are already outdated | `translate` runs after `setCurrentVersion`, in its own pipeline job, so a failure only leaves the subtitle missing. It is shown on the document page, and re-running `pnpm titles:translate` fills it in. | DB test: a failed translation fails its own job and v2 is still current. |
 | The migration breaks existing rows | One additive nullable column with a length CHECK, `IF NOT EXISTS`. No grant changes; `readiness_v` is untouched. | `pnpm db:migrate` on the dev DB, after a backup. |
 | Cost | One small call per document version. | `ai_calls` purpose `understand.translate_titles`. |
 
 ## Verification
 
-- Unit tests written first: `title-translation.test.ts` (target language, ordering, missing, extra, empty, wrong script, leaked ids).
+- Unit tests written first: `title-translation.test.ts` (target language, ordering, missing, extra, duplicate, empty, length 2–120 as in the CHECK, wrong script, Latin acronyms such as QR or POS allowed in Arabic, leaked ids).
+- DB tests (`v2-steps.test.ts`, fake LLM):
+  - carried procedures keep their translation, and only untranslated ones are sent, in one call logged against v2;
+  - a failed translation still makes v2 current.
 - `node scripts/check.mjs web` passes.
 - The backfill on the dev DB, with local gemma4: count per document, and a spot check of the Arabic → English and English → Arabic titles.
 - Screenshots of the learner list and the document page in both UI languages.

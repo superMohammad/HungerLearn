@@ -90,12 +90,17 @@ export async function insertProcedure(p: Omit<Procedure, "id">): Promise<string>
   return row.id;
 }
 
-/** Stores translated titles (procedure id → title in the other UI language); every id must exist. */
+/**
+ * Stores translated titles (procedure id → title in the other UI language) in one transaction; every id must exist.
+ * Procedure titles are never edited today; a future title edit must clear title_translation in the same UPDATE.
+ */
 export async function setTitleTranslations(translations: ReadonlyMap<string, string>): Promise<void> {
-  for (const [procedureId, title] of translations) {
-    const rows = await sql()`UPDATE procedures SET title_translation = ${title} WHERE id = ${procedureId} RETURNING id`;
-    if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
-  }
+  await sql().begin(async (tx) => {
+    for (const [procedureId, title] of translations) {
+      const rows = await tx`UPDATE procedures SET title_translation = ${title} WHERE id = ${procedureId} RETURNING id`;
+      if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
+    }
+  });
 }
 
 export async function updateProcedureSteps(procedureId: string, steps: string[]): Promise<void> {

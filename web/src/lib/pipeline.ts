@@ -240,6 +240,8 @@ export async function runUploadPipeline(documentId: string, versionId: string, f
     if (report === null) throw new Error(`docproc stored no comparison for ${documentId} ${versionId}`);
     await withJob(documentId, versionId, "update", () => applyNewVersion(doc, previousVersionId, versionId, report));
   }
-  await withJob(documentId, versionId, "translate", () => translateMissingTitles(doc, versionId));
+  // The version becomes current first: translated titles only add a subtitle, so a failed translation must never
+  // keep learners on the old version (its items are already outdated). The failure stays visible as a failed job.
   await setCurrentVersion(documentId, versionId);
+  await withJob(documentId, versionId, "translate", () => translateMissingTitles(doc, versionId));
 }

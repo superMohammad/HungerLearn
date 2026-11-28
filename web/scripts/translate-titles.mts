@@ -1,5 +1,6 @@
 /**
- * Backfills translated procedure titles (migration 006) for every document's current version, one LLM call per
+ * Backfills translated procedure titles (migration 006) for every document's CURRENT version only (older versions
+ * keep none; their procedures are not shown to learners), one LLM call per
  * version, through the same function the upload pipeline uses. Run: pnpm titles:translate
  * Stops at the first failure and says which document failed; re-running skips titles already translated.
  */

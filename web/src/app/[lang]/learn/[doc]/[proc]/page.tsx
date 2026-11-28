@@ -7,7 +7,7 @@ import { PageHeader, Skeleton } from "@/components/ui";
 import { nextScreen } from "@/lib/learning";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
-import { getDocument, getLearner, getProcedureByKey } from "@/lib/repo";
+import { getDocument, getLearner } from "@/lib/repo";
 
 async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[lang]/learn/[doc]/[proc]">["params"]; searchParams: PageProps<"/[lang]/learn/[doc]/[proc]">["searchParams"] }) {
   const [{ doc: documentId, proc }, query] = await Promise.all([params, searchParams]);
@@ -16,13 +16,11 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
   const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), getDocument(documentId), getDict(), getLang()]);
   if (doc.role !== learner.role) throw new Error(`Procedure ${documentId}/${proc} is for role ${doc.role}, not ${learner.role}`);
   const screen = await nextScreen(learner, doc, proc, query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.start === "1" ? "questions" : "auto");
-  if (doc.currentVersionId === null) throw new Error(`Document ${documentId} has no current version`);
-  const procedure = await getProcedureByKey(documentId, doc.currentVersionId, proc);
   const key = screen.kind === "screen" ? (screen.spec.kind === "question" ? screen.spec.itemId : screen.spec.kind) : screen.kind;
   return (
     <>
       <PageHeader eyebrow={t.learn.flow} title={screen.title}>
-        <TitleTranslation translation={procedure.titleTranslation} documentLanguage={doc.language} uiLanguage={lang} className="mb-2 block text-lg text-ink" />
+        <TitleTranslation translation={screen.titleTranslation} documentLanguage={doc.language} uiLanguage={lang} className="mb-2 block text-lg text-ink" />
         <Link href="/learn" className="text-sm underline underline-offset-4">{t.learn.backToProcedures}</Link>
       </PageHeader>
       {screen.kind === "screen" && screen.changesAvailable && screen.spec.kind !== "what_changed" ? (

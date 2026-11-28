@@ -40,6 +40,11 @@ const NAMING_FAILS = "تعذر التسمية";
 /** A clause text containing this makes the fake LLM answer with a clause id in the steps, which the app rejects. */
 const LEAKS_ID = "معرّف مسرّب";
 
+/** A procedure title containing this makes the fake LLM fail every title-translation call for it (HTTP 500). */
+const TRANSLATION_FAILS = "ترجمة تفشل";
+/** The fake translation of every procedure title. */
+const FAKE_TRANSLATION = "Translated title";
+
 /** The fake naming answer: one step per clause, quoting the clause, so a step shows which text it came from. */
 const freshSteps = (quotes: readonly string[]): string[] => quotes.map((q) => `الخطوة: ${q}`);
 
@@ -91,6 +96,11 @@ function fakeAnswer(system: string, user: string): unknown {
         steps: p.clauses.some((q) => q.includes(LEAKS_ID)) ? ["راجع C3 ثم بلّغ"] : freshSteps(p.clauses),
       })),
     };
+  }
+  if (system.includes("Translate each procedure title")) {
+    const input = JSON.parse(user) as { procedures: { procedure_id: string; title: string }[] };
+    if (input.procedures.some((p) => p.title.includes(TRANSLATION_FAILS))) throw new Error("fake translation failure");
+    return { translations: input.procedures.map((p) => ({ procedure_id: p.procedure_id, title: FAKE_TRANSLATION })) };
   }
   if (system.includes("strict fact checker")) return { supported: true, reason: "مدعوم بالنص" };
   throw new Error(`unexpected prompt: ${system.slice(0, 80)}`);
@@ -281,4 +291,42 @@ test("an answer that writes a clause id into the steps is rejected 3 times, then
   assert.match(job.error, /id written into learner text/, "the error says why the answers were rejected");
   const [p] = await testDb()<{ steps: string[] }[]>`SELECT steps FROM procedures WHERE document_id = ${doc} AND version_id = 'v2'`;
   assert.ok(!p.steps.some((s) => s.includes("C3")), "a rejected answer is never stored");
+});
+
+test("translated titles: carried procedures keep theirs, the rest are translated once, logged against v2", { timeout: 120_000 }, async () => {
+  const doc = "courier-titles";
+  const uniform: ClauseSpec = { ...UNIFORM, stableId: "TT-01" };
+  const delay: ClauseSpec = { ...DELAY, stableId: "TT-02" };
+  await seedDocument(doc, [uniform, delay], [
+    { key: "uniform", title: "الزي الرسمي", steps: ["ارتدِ الزي الرسمي"], stableIds: ["TT-01"], withPackage: true },
+    { key: "delay", title: "تأخر تجهيز الطلب", steps: ["انتظر ١٥ دقيقة ثم بلّغ"], stableIds: ["TT-02"], withPackage: true },
+  ]);
+  await testDb()`UPDATE procedures SET title_translation = 'Uniform' WHERE document_id = ${doc} AND procedure_key = 'uniform'`;
+
+  await runV2Update(doc);
+
+  const rows = await testDb()<{ procedure_key: string; title_translation: string | null }[]>`
+    SELECT procedure_key, title_translation FROM procedures WHERE document_id = ${doc} AND version_id = 'v2' ORDER BY procedure_key`;
+  assert.deepEqual(rows.map((r) => [r.procedure_key, r.title_translation]), [["delay", FAKE_TRANSLATION], ["uniform", "Uniform"]]);
+  const [logged] = await testDb()<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM ai_calls WHERE document_id = ${doc} AND version_id = 'v2' AND purpose = 'understand.translate_titles'`;
+  assert.equal(logged.n, 1, "one translation call, for the procedure that had none");
+});
+
+test("a failed title translation fails its own job but v2 still becomes the current version", { timeout: 120_000 }, async () => {
+  const doc = "courier-translation-fails";
+  const uniform: ClauseSpec = { ...UNIFORM, stableId: "TF-01" };
+  await seedDocument(doc, [uniform], [
+    { key: "uniform", title: `الزي الرسمي ${TRANSLATION_FAILS}`, steps: ["ارتدِ الزي الرسمي"], stableIds: ["TF-01"], withPackage: true },
+  ]);
+
+  await assert.rejects(runV2Update(doc));
+
+  const [current] = await testDb()<{ current_version_id: string }[]>`SELECT current_version_id FROM hl_documents WHERE document_id = ${doc}`;
+  assert.equal(current.current_version_id, "v2", "learners move to v2 even though the subtitle could not be translated");
+  const jobs = await testDb()<{ status: string; error: string }[]>`
+    SELECT status, error FROM pipeline_jobs WHERE document_id = ${doc} AND version_id = 'v2' AND step = 'translate'`;
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].status, "failed");
+  assert.match(jobs[0].error, /understand\.translate_titles/, "the error names the failed AI step");
 });

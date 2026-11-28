@@ -1,1 +1,1 @@
-"""HungerLearn explainer videos: tashkeel → Najdi TTS → branded slides → MP4."""
+"""HungerLearn lesson videos: library clips (or hosted stand-ins) + optional hosted narration + captions → MP4."""

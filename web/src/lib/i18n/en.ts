@@ -102,7 +102,7 @@ export const en: Dict = {
       courier: {
         title: "Courier path",
         tagline: "Be the courier everyone counts on",
-        body: "Short lessons on your phone between orders, clear videos with a Saudi voice-over, and real branch situations that test how fast you decide.",
+        body: "Short lessons on your phone between orders, clear videos you can follow with the sound off, and real branch situations that test how fast you decide.",
         points: ["Professional pickups at the branch", "What to do when an order runs late", "Safe, reliable hand-offs"],
       },
       employee: {
@@ -315,7 +315,7 @@ export const en: Dict = {
       saveRecheck: "Save and re-check",
       video: "Video",
       noVideo: "none",
-      rendering: "Clips + voice-over + logo and captions → MP4…",
+      rendering: "Clips + captions + logo → MP4…",
       rerender: "Re-render the video",
       shot: "Shot",
       slide: "slide",

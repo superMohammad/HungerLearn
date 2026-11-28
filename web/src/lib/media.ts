@@ -32,7 +32,7 @@ const RenderResultSchema = z.object({ video: z.string(), duration_s: z.number(),
 
 const globalForMedia = globalThis as unknown as { hlMediaQueue: Promise<void> | undefined };
 
-/** One GPU: renders are chained on a process-wide queue. */
+/** One machine: renders are chained on a process-wide queue. */
 function enqueue(task: () => Promise<void>): void {
   const previous = globalForMedia.hlMediaQueue ?? Promise.resolve();
   globalForMedia.hlMediaQueue = previous.then(task, task);
@@ -109,9 +109,9 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
 
 /**
  * Lesson video, made once per lesson and reused by every learner: human-made library clips
- * (media/clips) or branded slides, narration from HLMEDIA_TTS (NAMAA's Najdi voice by default;
- * tashkeel is added inside that step only), the HungerLearn logo top-right and the on-screen text
- * on top. With HLMEDIA_VISUALS on, a clip not filmed yet becomes a generated shot, marked for review.
+ * (media/clips) or branded slides, optional hosted narration (HLMEDIA_TTS, silent by default),
+ * the HungerLearn logo top-right and the on-screen text on top. With HLMEDIA_VISUALS on, a clip
+ * not filmed yet becomes a generated shot, marked for review.
  */
 export async function queueLessonVideo(itemId: string, doc: HlDocument, lesson: LessonPayload): Promise<void> {
   if (lesson.video === null) return;

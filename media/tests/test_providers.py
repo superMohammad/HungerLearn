@@ -50,9 +50,9 @@ def _png_bytes() -> bytes:
 # ---------------------------------------------------------------- settings
 
 
-def test_local_defaults_need_no_api_settings():
-    s = load_settings({"HLMEDIA_TTS": "namaa", "HLMEDIA_VISUALS": "off"})
-    assert s.tts.provider == "namaa" and s.tts.endpoint is None
+def test_defaults_need_no_api_settings():
+    s = load_settings({"HLMEDIA_TTS": "none", "HLMEDIA_VISUALS": "off"})
+    assert s.tts.provider == "none" and s.tts.endpoint is None and s.api is None
     assert s.visuals.mode == "off" and s.visuals.endpoint is None
 
 
@@ -66,13 +66,15 @@ def test_hosted_tts_names_every_missing_variable():
 
 def test_switch_values_are_checked():
     with pytest.raises(ValueError, match="HLMEDIA_VISUALS"):
-        load_settings({"HLMEDIA_TTS": "namaa", "HLMEDIA_VISUALS": "sora"})
+        load_settings({"HLMEDIA_TTS": "none", "HLMEDIA_VISUALS": "sora"})
     with pytest.raises(ValueError, match="HLMEDIA_TTS"):
         load_settings({"HLMEDIA_VISUALS": "off"})
+    with pytest.raises(ValueError, match="HLMEDIA_TTS"):
+        load_settings({"HLMEDIA_TTS": "namaa", "HLMEDIA_VISUALS": "off"})  # removed: NAMAA is no longer a voice
 
 
 def test_api_concurrency_must_be_a_positive_integer():
-    env = {"HLMEDIA_TTS": "namaa", "HLMEDIA_VISUALS": "image", "HLMEDIA_VISUALS_BASE_URL": "u", "HLMEDIA_VISUALS_API_KEY": "k",
+    env = {"HLMEDIA_TTS": "none", "HLMEDIA_VISUALS": "image", "HLMEDIA_VISUALS_BASE_URL": "u", "HLMEDIA_VISUALS_API_KEY": "k",
            "HLMEDIA_VISUALS_MODEL": "m", "HLMEDIA_API_CONCURRENCY": "0", "HLMEDIA_API_MAX_RETRIES": "2",
            "HLMEDIA_API_TIMEOUT_S": "60"}
     with pytest.raises(ValueError, match="HLMEDIA_API_CONCURRENCY"):
@@ -97,7 +99,7 @@ def test_openai_compatible_tts_returns_24khz_float32_in_order():
     first, second = tts.synthesize(["أول", "ثاني"])
     assert first.dtype == np.float32 and np.allclose(first, [0.5, 0.5]) and np.allclose(second, [-0.5, -0.5])
     assert all(b["response_format"] == "pcm" and b["voice"] == "alloy" and b["model"] == "gpt-4o-mini-tts" for b in seen)
-    assert "ْ" not in "".join(b["input"] for b in seen)  # CATT tashkeel stays inside NAMAA only
+    assert [b["input"] for b in seen] == ["أول", "ثاني"]  # the plain narration, unchanged
     assert SAMPLE_RATE == 24_000
 
 
@@ -236,9 +238,6 @@ class _ToneTts:
         self.calls += 1
         return [np.zeros(SAMPLE_RATE, dtype=np.float32) for _ in narrations]
 
-    def release(self) -> None:
-        pass
-
 
 class _StillVisuals:
     kind = "image"
@@ -279,6 +278,13 @@ def test_a_missing_clip_becomes_a_generated_shot_and_is_reported(tmp_path: Path)
     assert result.generated_shots == [0]
     assert Path(result.video).is_file() and result.duration_s >= 5.0
     assert "Do not show: bag handed over first" in visuals.prompts[0]
+
+
+def test_no_voice_renders_silent_shots_with_their_captions(tmp_path: Path):
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(_mp4_bytes(tmp_path))
+    result = render(_spec(str(clip)), tmp_path / "out", None, None, 1)
+    assert Path(result.video).is_file() and result.generated_shots == [] and result.duration_s == 5.0
 
 
 def test_a_human_clip_wins_over_generation(tmp_path: Path):

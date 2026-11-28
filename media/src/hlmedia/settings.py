@@ -1,9 +1,9 @@
 """Provider switches for `hlmedia render`, read from HLMEDIA_* environment variables.
 
 web spawns `hlmedia` with its own environment, so `web/.env.local` is the one place to switch.
-Local stays the default: HLMEDIA_TTS=namaa (Najdi voice on the GPU) and HLMEDIA_VISUALS=off
-(human-made clips only). A hosted provider is a second choice; every setting it needs is required
-and a missing one is named in the error.
+Defaults: HLMEDIA_TTS=none (silent: the on-screen text carries the lesson, as the generator prompt
+requires) and HLMEDIA_VISUALS=off (human-made clips only). A hosted provider is switched on per step;
+every setting it needs is required and a missing one is named in the error.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
-TtsProvider = Literal["namaa", "openai_compat", "elevenlabs"]
+TtsProvider = Literal["none", "openai_compat", "elevenlabs"]
 VisualsMode = Literal["off", "image", "video"]
 
 
@@ -32,8 +32,8 @@ class ApiLimits:
 @dataclass(frozen=True)
 class TtsSettings:
     provider: TtsProvider
-    endpoint: Endpoint | None  # None for namaa
-    voice: str  # OpenAI-compatible voice name or ElevenLabs voice_id; "" for namaa
+    endpoint: Endpoint | None  # None when none
+    voice: str  # OpenAI-compatible voice name or ElevenLabs voice_id; "" when none
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ def load_settings(env: Mapping[str, str]) -> MediaSettings:
     tts_provider = cast(TtsProvider, _choice(env, "HLMEDIA_TTS", get_args(TtsProvider)))
     visuals_mode = cast(VisualsMode, _choice(env, "HLMEDIA_VISUALS", get_args(VisualsMode)))
     needed: list[str] = []
-    if tts_provider != "namaa":
+    if tts_provider != "none":
         needed += ["HLMEDIA_TTS_BASE_URL", "HLMEDIA_TTS_API_KEY", "HLMEDIA_TTS_MODEL", "HLMEDIA_TTS_VOICE"]
     if visuals_mode != "off":
         needed += ["HLMEDIA_VISUALS_BASE_URL", "HLMEDIA_VISUALS_API_KEY", "HLMEDIA_VISUALS_MODEL"]
@@ -92,8 +92,8 @@ def load_settings(env: Mapping[str, str]) -> MediaSettings:
             raise ValueError(f"HLMEDIA_API_TIMEOUT_S must be seconds, got {env['HLMEDIA_API_TIMEOUT_S']!r}") from e
         api = ApiLimits(_positive_int(env["HLMEDIA_API_CONCURRENCY"], "HLMEDIA_API_CONCURRENCY"), int(retries), timeout)
     return MediaSettings(
-        tts=TtsSettings(tts_provider, None if tts_provider == "namaa" else endpoint("HLMEDIA_TTS"),
-                        "" if tts_provider == "namaa" else env["HLMEDIA_TTS_VOICE"]),
+        tts=TtsSettings(tts_provider, None if tts_provider == "none" else endpoint("HLMEDIA_TTS"),
+                        "" if tts_provider == "none" else env["HLMEDIA_TTS_VOICE"]),
         visuals=VisualsSettings(visuals_mode, None if visuals_mode == "off" else endpoint("HLMEDIA_VISUALS")),
         api=api,
     )

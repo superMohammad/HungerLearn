@@ -1,7 +1,7 @@
 """`hlmedia render --spec spec.json --out-dir DIR --cache-dir DIR --result result.json`
 
-Per lesson: (1) narration for every shot, by the provider HLMEDIA_TTS selects (NAMAA's Najdi voice
-by default; tashkeel is added inside that step only); (2) a shot whose library clip is not filmed
+Per lesson: (1) narration for every narrated shot when HLMEDIA_TTS names a hosted voice (default
+none: silent shots, the on-screen text carries the lesson); (2) a shot whose library clip is not filmed
 yet gets a hosted visual when HLMEDIA_VISUALS is on, fetched while the narration is made, and
 otherwise fails the render with the missing file names; (3) per shot, the clip or still is fitted
 to the shot length, the HungerLearn logo (top-right) and the on-screen text are overlaid, and the
@@ -32,7 +32,7 @@ def _needs_visual(shot: Shot) -> bool:
     return shot.clip_file is not None and not Path(shot.clip_file).is_file()
 
 
-def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None, visuals_concurrency: int) -> RenderResult:
+def render(spec: RenderSpec, out_dir: Path, tts: Tts | None, visuals: Visuals | None, visuals_concurrency: int) -> RenderResult:
     """`visuals_concurrency`: generated shots requested at once (HLMEDIA_API_CONCURRENCY)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -41,7 +41,7 @@ def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None, v
         files = [spec.shots[i].clip_file for i in missing]
         raise FileNotFoundError(f"library clips not found: {files} (see media/clips/CLIP-REQUESTS.md, "
                                 "or set HLMEDIA_VISUALS to fill them with generated shots)")
-    narrated = [s.narration for s in spec.shots if s.narration]
+    narrated = [s.narration for s in spec.shots if s.narration] if tts is not None else []
     if narrated and spec.language != "ar":
         raise ValueError("Lesson narration is Arabic only; English shots must have narration=null")
 
@@ -53,10 +53,10 @@ def render(spec: RenderSpec, out_dir: Path, tts: Tts, visuals: Visuals | None, v
                            spec.orientation, spec.shots[i].seconds)
             for i in missing
         } if visuals is not None else {}
-        voices = iter(tts.synthesize(narrated)) if narrated else iter(())
-        audio = [next(voices) if s.narration else None for s in spec.shots]
-        tts.release()
-        log.info("narration ready", extra={"seconds": round(time.time() - started, 1)})
+        voices = iter(tts.synthesize(narrated)) if tts is not None and narrated else iter(())
+        audio = [next(voices) if narrated and s.narration else None for s in spec.shots]
+        if narrated:
+            log.info("narration ready", extra={"seconds": round(time.time() - started, 1)})
         generated = {i: f.result() for i, f in pending.items()}
     if generated:
         log.info("generated visuals ready", extra={"shots": sorted(generated), "seconds": round(time.time() - started, 1)})

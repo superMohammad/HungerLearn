@@ -27,6 +27,3 @@ class OpenAICompatTts:
 
     def synthesize(self, narrations: list[str]) -> list[np.ndarray]:
         return synthesize_parallel(self._speak, narrations, self.concurrency)
-
-    def release(self) -> None:
-        """Nothing to free: the model runs at the provider."""

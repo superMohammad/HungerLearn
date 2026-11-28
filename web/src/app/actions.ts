@@ -209,7 +209,7 @@ export async function editQuestionAction(itemId: string, _previous: ReviewState,
   return { error: outcome.ok ? null : outcome.key };
 }
 
-export async function generateProcedureAction(procedureId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
+export async function generateProcedureAction(procedureId: string): Promise<ConfirmState> {
   await requireAdmin();
   const procedure = await getProcedure(procedureId);
   after(async () => {
@@ -224,7 +224,7 @@ export async function generateProcedureAction(procedureId: string, _previous: Co
 }
 
 /** Queues every procedure that has no package yet, one after another (never in parallel) on the same queue as the per-procedure button. */
-export async function generateAllAction(documentId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
+export async function generateAllAction(documentId: string): Promise<ConfirmState> {
   await requireAdmin();
   const doc = await getDocument(documentId);
   const versionId = doc.currentVersionId;
@@ -245,7 +245,7 @@ export async function generateAllAction(documentId: string, _previous: ConfirmSt
   return CONFIRMED;
 }
 
-export async function rerenderVideoAction(itemId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
+export async function rerenderVideoAction(itemId: string): Promise<ConfirmState> {
   await requireAdmin();
   const item = await getItem(itemId);
   if (item.kind !== "lesson") throw new Error(`Item ${itemId} is a ${item.kind}; only lessons have videos`);
@@ -254,7 +254,7 @@ export async function rerenderVideoAction(itemId: string, _previous: ConfirmStat
   return CONFIRMED;
 }
 
-export async function publishAction(documentId: string, versionId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
+export async function publishAction(documentId: string, versionId: string): Promise<ConfirmState> {
   const { actor } = await requireAdmin();
   await publishApproved(documentId, versionId, actor);
   revalidatePath(`/admin/documents/${documentId}`);

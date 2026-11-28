@@ -11,7 +11,7 @@ const IDLE: ConfirmState = { confirmed: false };
  * Every string is passed in from the dictionary by the server component; nothing here is literal UI text.
  */
 export function ConfirmForm({ action, className, buttonClassName, label, pendingLabel, confirmation, disabled }: {
-  action: (previous: ConfirmState, formData: FormData) => Promise<ConfirmState>;
+  action: () => Promise<ConfirmState>;
   className: string;
   buttonClassName: string;
   label: string;
@@ -19,14 +19,13 @@ export function ConfirmForm({ action, className, buttonClassName, label, pending
   confirmation: string;
   disabled: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(action, IDLE);
+  const [state, formAction, pending] = useActionState(async (): Promise<ConfirmState> => action(), IDLE);
   return (
     <form
       action={formAction}
       onSubmit={(e) => {
         e.preventDefault();
-        const form = e.currentTarget;
-        startTransition(() => formAction(new FormData(form)));
+        startTransition(() => formAction());
       }}
       className={className}
     >

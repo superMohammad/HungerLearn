@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { carriesOver, changeLines, clauseStatuses } from "@/lib/carry-over";
+import { settleAll } from "@/lib/concurrency";
 import { getComparison, listClauses, listVersionIssues, runDocproc } from "@/lib/docproc";
 import { zeroClausesError } from "@/lib/docproc-issues";
 import { buildPackage, groupProcedures } from "@/lib/generation";
@@ -161,20 +162,29 @@ async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersion
     latestPackages(doc.documentId, oldVersionId),
   ]);
   const newByKey = new Map(newProcedures.map((p) => [p.procedureKey, p]));
+  const pairs = oldProcedures.flatMap((old) => {
+    const pkg = oldPackages.get(old.id);
+    const next = newByKey.get(old.procedureKey);
+    return pkg === undefined || next === undefined ? [] : [{ old, next, pkg }];
+  });
   // Procedures are independent: all start at once and LLM_CONCURRENCY (ai.ts) caps the model calls.
-  await Promise.all(
-    oldProcedures.map(async (old) => {
-      const pkg = oldPackages.get(old.id);
-      const next = newByKey.get(old.procedureKey);
-      if (pkg === undefined || next === undefined) return;
+  // Every procedure finishes before a failure is raised (naming each failed one), and learners are
+  // told about changes only once every procedure has its training, so a failed update sends no notices.
+  const regenerated = await settleAll(
+    pairs.map(async ({ old, next, pkg }) => {
       if (carriesOver(old, next, status)) {
         await carryPackage(pkg, next);
-        return;
+        return false;
       }
       await generatePackageFor(next.id, "");
-      await notifyChanged(doc, old, next, newVersionId, report);
+      return true;
     }),
+    pairs.map(({ old }) => `"${old.title}" (${old.procedureKey})`),
+    `update to ${newVersionId}`,
   );
+  for (const [i, { old, next }] of pairs.entries()) {
+    if (regenerated[i]) await notifyChanged(doc, old, next, newVersionId, report);
+  }
   await markOutdated(await listVersionItems(doc.documentId, oldVersionId), newVersionId);
 }
 

@@ -2,7 +2,8 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { generateStructured } from "@/lib/ai";
+import { generateStructured, type AiLane } from "@/lib/ai";
+import { settleAll } from "@/lib/concurrency";
 import { serverEnv } from "@/lib/env";
 import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
@@ -69,6 +70,7 @@ export async function groupProcedures(doc: HlDocument, versionId: string, clause
   for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
     const out = await generateStructured({
       purpose: "understand.name_procedures",
+      lane: "background",
       promptVersion: PROMPT_VERSION,
       scope: { documentId: doc.documentId, versionId },
       schema: NamingSchema,
@@ -188,6 +190,7 @@ async function draftPackage(doc: HlDocument, procedure: Procedure, clauses: Clau
   ].filter((l) => l !== "").join("\n");
   return generateStructured({
     purpose: "generate.package",
+    lane: "background",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: procedure.documentId, versionId: procedure.versionId },
     schema: GeneratorOutputSchema,
@@ -200,9 +203,10 @@ async function draftPackage(doc: HlDocument, procedure: Procedure, clauses: Clau
 
 const JudgeSchema = z.object({ supported: z.boolean(), reason: z.string() });
 
-async function judge(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<z.infer<typeof JudgeSchema>> {
+async function judge(doc: HlDocument, versionId: string, claim: string, sourceText: string, lane: AiLane): Promise<z.infer<typeof JudgeSchema>> {
   return generateStructured({
     purpose: "verify.judge",
+    lane,
     promptVersion: PROMPT_VERSION,
     scope: { documentId: doc.documentId, versionId },
     schema: JudgeSchema,
@@ -289,6 +293,7 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
     versionId,
     JSON.stringify({ key_points: keyPoints.map((k) => k.text), on_screen_text: shots.map((s) => s.on_screen_text), narration: shots.map((s) => s.narration) }),
     clauses.map((c) => c.quote).join("\n"),
+    "background",
   );
   if (!verdict.supported) flags.add("judge_unsupported");
   const first = keyPoints.find((k) => k.stable_id !== "unknown");
@@ -314,12 +319,17 @@ async function verifyPackage(doc: HlDocument, versionId: string, out: GeneratorO
     ...out.practice.map((q, ordinal) => ({ kind: "practice" as const, ordinal, q })),
     ...out.exam.map((q, ordinal) => ({ kind: "exam" as const, ordinal, q })),
   ];
-  // Every judge call starts at once; LLM_CONCURRENCY (ai.ts) decides how many really run. Order is kept.
-  const [lesson, checked] = await Promise.all([
-    verifyLesson(doc, versionId, out, clauses, refs, library),
-    Promise.all(questions.map(({ kind, ordinal, q }) => verifyQuestion(doc, versionId, kind, ordinal, q, refs, clauses, repeated))),
-  ]);
-  return lesson === null ? checked : [lesson, ...checked];
+  // Every judge call starts at once; LLM_CONCURRENCY (ai.ts) decides how many really run. Order is kept,
+  // and a failed judge fails the package only after the others are done, naming every failed item.
+  const checks = await settleAll<ResolvedItem | null>(
+    [
+      verifyLesson(doc, versionId, out, clauses, refs, library),
+      ...questions.map(({ kind, ordinal, q }) => verifyQuestion(doc, versionId, kind, ordinal, q, refs, clauses, repeated)),
+    ],
+    ["lesson", ...questions.map(({ kind, ordinal }) => `${kind} ${ordinal + 1}`)],
+    `package verification (${doc.documentId} ${versionId})`,
+  );
+  return checks.filter((item): item is ResolvedItem => item !== null);
 }
 
 async function verifyQuestion(
@@ -340,6 +350,7 @@ async function verifyQuestion(
     versionId,
     JSON.stringify({ question: payload.prompt, scene: payload.scene, correct: correct.length > 0 ? correct : payload.correct_order, feedback: payload.feedback }),
     clause?.quote ?? clauses.map((c) => c.quote).join("\n"),
+    "background",
   );
   if (!verdict.supported) flags.push("judge_unsupported");
   return { kind, ordinal, stableId: clause?.stableId ?? clauses[0].stableId, quote: q.quote, payload, flags, judgeReason: verdict.reason };
@@ -380,6 +391,7 @@ export async function verifyEditedQuestion(doc: HlDocument, versionId: string, p
     versionId,
     JSON.stringify({ question: payload.prompt, scene: payload.scene, correct: correct.length > 0 ? correct : payload.correct_order, feedback: payload.feedback }),
     clause.quote,
+    "interactive",
   );
   if (!verdict.supported) flags.push("judge_unsupported");
   return { flags, judgeReason: verdict.reason };

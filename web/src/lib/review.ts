@@ -5,18 +5,18 @@ import { verifyEditedQuestion } from "@/lib/generation";
 import { generatePackageFor } from "@/lib/pipeline";
 import { blockedFromPublishing, canPublishWithFlags } from "@/lib/publication-rules";
 import { getDocument, getItem, getPackage, listPackageItems } from "@/lib/repo";
-import type { ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
+import type { ItemEventAction, ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
 
 const REVIEWABLE: ItemStatus[] = ["draft", "verified", "approved"];
 
-async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: string, note: string): Promise<void> {
+async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: ItemEventAction, note: string): Promise<void> {
   await sql()`UPDATE training_items SET status = ${to}, updated_at = now() WHERE id = ${item.id}`;
   await sql()`
     INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
     VALUES (${item.id}, ${actor}, ${action}, ${item.status}, ${to}, ${item.versionId}, ${note})`;
 }
 
-function requireStatus(item: TrainingItem, allowed: ItemStatus[], action: string): void {
+function requireStatus(item: TrainingItem, allowed: ItemStatus[], action: ItemEventAction): void {
   if (!allowed.includes(item.status)) {
     throw new Error(`Cannot ${action} item ${item.id}: status is ${item.status}, expected one of ${allowed.join(", ")}`);
   }

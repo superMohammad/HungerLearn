@@ -6,7 +6,7 @@ import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps
 import { actorLabel, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
-import { joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
+import { joinOptionTexts, joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -52,6 +52,14 @@ test("joinOrderedSteps arrows follow the content's direction, not the UI languag
   assert.equal(joinOrderedSteps(["123 استلم", "سلّم"]), "123 استلم ← سلّم");
   assert.equal(joinOrderedSteps(["واحد"]), "واحد");
   assert.equal(joinOrderedSteps([]), "");
+});
+
+test("joinOptionTexts separators follow the content's direction: Arabic comma for RTL, comma for LTR", () => {
+  assert.equal(joinOptionTexts(["استلم الطلب", "تحقّق من الرقم"]), "استلم الطلب، تحقّق من الرقم");
+  assert.equal(joinOptionTexts(["Pick up", "Check the number"]), "Pick up, Check the number");
+  assert.equal(joinOptionTexts(["123 استلم", "سلّم"]), "123 استلم، سلّم");
+  assert.equal(joinOptionTexts(["واحد"]), "واحد");
+  assert.equal(joinOptionTexts([]), "");
 });
 
 test("actorLabel translates system actors, shows an admin's email, and keeps legacy actors as stored", () => {

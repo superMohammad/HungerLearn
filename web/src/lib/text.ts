@@ -57,3 +57,9 @@ export function joinOrderedSteps(steps: readonly string[]): string {
   const arrow = textDirection(steps.join(" ")) === "rtl" ? "←" : "→";
   return steps.join(` ${arrow} `);
 }
+
+/** Joins correct option texts with a separator that follows the content's direction: "، " for RTL, ", " for LTR. */
+export function joinOptionTexts(texts: readonly string[]): string {
+  const separator = textDirection(texts.join(" ")) === "rtl" ? "، " : ", ";
+  return texts.join(separator);
+}

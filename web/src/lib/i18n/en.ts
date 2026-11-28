@@ -351,7 +351,7 @@ export const en: Dict = {
       rejectPlaceholder: "Reason for rejecting (sent to the generator)",
       reject: "Reject and regenerate the package",
       audit: "Audit log",
-      noStatus: "∅",
+      noStatus: "No previous status",
       action: {
         generated: "Generated",
         carried_over: "Carried over",

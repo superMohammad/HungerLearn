@@ -1,0 +1,76 @@
+# W7 · Live training sessions, share a lesson by link, team knowledge base
+
+**Risk tier:** High-risk. New tables (migration), new permissions (a public read-only link, learners writing posts), and session/auth code paths. Three stacked PRs, one per feature, each with its own `/security-review`.
+
+## Problem
+
+Post-demo feedback (2026-11-28) asked for "sessions, ability to share knowledge". Mohammad chose all three:
+
+- **Live training sessions:** a supervisor runs a group session and watches progress live.
+- **Share a lesson by link:** send one approved lesson to someone without an account.
+- **Team knowledge base:** questions and tips per procedure, shared inside a role or branch, moderated by an admin, whose best answers can feed the next document version.
+
+The competitor research (W4) puts these in the frontline-training tools (EdApp/SafetyCulture, Axonify, Trainual), but none of them tie a tip back to a source clause. That is the differentiator kept here.
+
+## Design
+
+### Data (migration `005_sessions_sharing_knowledge.sql`)
+
+Numbered 005 because `004` is taken by `feat/api-provider-media`.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `training_sessions` | `id`, `title`, `document_id`, `procedure_keys TEXT[]`, `join_code` (6 chars, unique while open), `created_by` (admin actor), `status` (`open`, `closed`), `opened_at`, `closed_at`, `readiness_snapshot JSONB` | `join_code` is random and case-insensitive, without ambiguous characters. |
+| `session_members` | `session_id`, `learner_id`, `joined_at` | PK `(session_id, learner_id)` |
+| `share_links` | `token_hash` (SHA-256, PK), `item_id` (lesson only), `created_by`, `expires_at` (max 30 days), `revoked_at`, `view_count` | Only the hash is stored, like `sessions`. |
+| `kb_posts` | `id`, `document_id`, `procedure_key`, `stable_id` (optional clause), `author` (learner id or admin actor), `audience_role`, `audience_branch` (nullable = whole role), `kind` (`question`, `tip`, `answer`), `parent_id`, `body` (≤ 1,000 chars), `status` (`pending`, `visible`, `hidden`), `promoted` (bool), timestamps | |
+
+No grants change for `hl_readonly`. `readiness_v` is not touched (W7b, the `confident_wrong` fix, is a separate PR).
+
+### Behaviour
+
+**1. Live sessions (PR 1)**
+- An admin creates a session from the document page by picking procedures and gets a join code.
+- Learners join from `/learn` with the code. They must be signed in and their role must match the document's role.
+- The admin's session board refreshes every 5 s with `AutoRefresh`: one row per member, one cell per procedure, mastery state and confident-wrong count.
+- "Close" freezes the board into `readiness_snapshot`.
+
+**2. Share a lesson by link (PR 2)**
+- An admin creates a link for one **published lesson**. The URL `/s/<token>` shows only that lesson (title, key points, video, cited clause quote).
+- The page shows no learner data, no other items and no navigation into the app.
+- Links expire (default 7 days, max 30) and can be revoked.
+- The share page sets `noindex`, `no-referrer` and `Cache-Control: private, no-store`.
+
+**3. Team knowledge base (PR 3)**
+- On a procedure's learner page, a learner can ask a question or post a tip.
+- Posts start as `pending`. An admin approves (`visible`) or hides them. Learners see only `visible` posts in their own role (and branch when set).
+- An admin answers, and can mark an answer **promoted**. Promoted answers appear on the document page as "feedback for the next version", next to the cited clause.
+
+### Threat model
+
+| Threat | Mitigation | Test |
+|---|---|---|
+| A share token is guessed or brute-forced | 32 random bytes (base64url). Only the SHA-256 is stored. Lookup is by hash. Expiry and revocation are checked in SQL. | Unit tests: expired, revoked or unknown token → 404 with no detail. |
+| A share link leaks more than the lesson (learner data, drafts, other items) | The share page runs one query by `item_id`, with `status = 'published'` and `kind = 'lesson'`. It renders a dedicated component, not the learner screen. A link to an item that is retired later stops working. | DB test: a link to an item that became `outdated` → 404. e2e: the page has no links into `/learn` or `/admin`. |
+| A share link is cached or indexed | `robots noindex`, `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`. The token is never logged; logs use the hash prefix. | Header assertions in e2e. |
+| A learner joins a session of another role, or for a document they cannot see | Joining checks the learner's role against the session document's role. The join code is only valid while the session is `open`. Attempts are rate-limited per account (5 per minute, in memory, per process). | Unit and DB tests. |
+| A learner reads another learner's progress through a session | The board is admin-only (`requireAdmin`). Learners see only their own state. | Server-action test: a learner calling the board loader → Forbidden. |
+| A KB post leaks across roles or branches | Every read filters by the learner's role and branch in SQL, never in the UI only. | DB test with two roles. |
+| Stored XSS or offensive content in posts | React escapes text: no `dangerouslySetInnerHTML`, no Markdown rendering. Bodies are ≤ 1,000 chars, rendered with `dir="auto"`. Posts are `pending` until an admin approves them. | Unit test: HTML in a body renders as text. |
+| A promoted answer silently changes training | Promotion only shows feedback on the document page. Training changes only through a new document version and the normal review and publish flow. | Review of the code path. No write to `training_items`. |
+| Join-code collision | Unique partial index on `join_code` where `status = 'open'`, with a retry on conflict (3 times, then raise). | DB test. |
+| The migration breaks existing data | Additive only: `CREATE TABLE IF NOT EXISTS`, no change to existing tables. Run once, by the orchestrator, not in parallel. | `pnpm db:migrate` twice in a disposable DB in CI (`test:db`). |
+
+### Rollback
+
+- **Code:** revert the PRs. The share route and KB UI disappear, and existing tables stay unused.
+- **Data:** a down script `005_down.sql` (in the PR, not run automatically) drops the four new tables. Nothing else references them.
+- **Emergency:** `UPDATE share_links SET revoked_at = now()` kills every link at once.
+
+## Verification
+
+- Unit and DB tests for each row of the threat model.
+- `node scripts/check.mjs web` passes.
+- `verify-app` with new feature-map rows F09 (session), F10 (share link) and F11 (knowledge base), in AR and EN, with screenshots.
+- `/security-review` for each PR, and a fresh `reviewer` pass.
+- Mohammad approves this note before any code is written.

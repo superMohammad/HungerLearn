@@ -23,7 +23,7 @@ export const ED04 = "Before signing out, copy each open Delay case ID into the s
 
 type Clause = { stable_id: string; status: string; old: string | null; new: string | null; reasons: string[] };
 /** `hops[i]` is the comparison from upload v(i+1) to v(i+2); the last upload is current. */
-type Spec = {
+export type Spec = {
   suffix: string; role: "courier" | "employee"; language: "ar" | "en"; title: string; procedureTitle: string;
   stableIds: string[]; hops: Clause[][]; right: string; wrong: string; cited: string; cites: string;
 };

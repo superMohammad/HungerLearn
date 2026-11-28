@@ -51,8 +51,9 @@ const LETTER_CHAR = /\p{L}/u;
 
 /**
  * The numbers printed in a text, after folding Arabic-Indic digits: integers, decimals (10.5) and times
- * (10:30), each occurrence in order. A digit run touching a letter on either side is part of a letter-digit
- * token (B7, CW02) and is skipped, so clause and version ids are never read as numbers.
+ * (10:30), each occurrence in order. Skipped: a digit run touching a letter (letter-digit tokens B7, CW02),
+ * and list markers — a run followed by ")", by "." then whitespace/end, or preceded by "#". Decimals and
+ * times keep their internal "." / ":" because the whole run is matched at once.
  */
 export function numbersInText(text: string): string[] {
   const folded = foldDigits(text);
@@ -60,9 +61,13 @@ export function numbersInText(text: string): string[] {
   const numbers: string[] = [];
   let match = run.exec(folded);
   while (match !== null) {
+    const end = match.index + match[0].length;
     const before = folded[match.index - 1] ?? "";
-    const after = folded[match.index + match[0].length] ?? "";
-    if (!LETTER_CHAR.test(before) && !LETTER_CHAR.test(after)) numbers.push(match[0]);
+    const after = folded[end] ?? "";
+    const afterDot = folded[end + 1] ?? "";
+    const letterToken = LETTER_CHAR.test(before) || LETTER_CHAR.test(after);
+    const listMarker = after === ")" || before === "#" || (after === "." && (afterDot === "" || /\s/.test(afterDot)));
+    if (!letterToken && !listMarker) numbers.push(match[0]);
     match = run.exec(folded);
   }
   return numbers;

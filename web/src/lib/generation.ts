@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { generateStructured } from "@/lib/ai";
 import { serverEnv } from "@/lib/env";
-import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
+import { checkQuestionShape, questionRuleText, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
 import { numbersNotInSource, quoteInClause, quoteTooShort } from "@/lib/text";
 import type {
@@ -239,11 +239,6 @@ export type ResolvedItem = {
   judgeReason: string;
 };
 
-/** Everything a question shows the learner or reviewer, joined for the deterministic number check. */
-function questionVisibleText(payload: QuestionPayload): string {
-  return [payload.scene ?? "", payload.prompt, ...payload.options.map((o) => o.text), ...payload.correct_order, payload.feedback].join("\n");
-}
-
 /** The quote flags: too short is distinct from not found; both refuse publication. */
 function quoteFlags(quote: string, clauseQuote: string): string[] {
   if (quoteTooShort(quote)) return ["quote_too_short"];
@@ -265,7 +260,7 @@ function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { 
     feedback: q.feedback,
     confidence_tap: true,
   };
-  if (clause !== undefined && numbersNotInSource(questionVisibleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
+  if (clause !== undefined && numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   return { payload, flags: [...new Set([...flags, ...checkQuestionShape(payload)])], clause };
 }
 
@@ -392,7 +387,7 @@ export async function buildPackage(doc: HlDocument, procedure: Procedure, clause
 /** Re-runs the gate on a human-edited question: quote check, shape rules, and the judge. */
 export async function verifyEditedQuestion(doc: HlDocument, versionId: string, payload: QuestionPayload, quote: string, clause: Clause): Promise<{ flags: string[]; judgeReason: string }> {
   const flags = [...checkQuestionShape(payload), ...quoteFlags(quote, clause.quote)];
-  if (numbersNotInSource(questionVisibleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
+  if (numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
   const verdict = await judge(
     doc,

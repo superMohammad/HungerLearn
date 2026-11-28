@@ -104,14 +104,14 @@ test("a flagged draft counts as publishable with a failed check exactly when the
   assert.equal(gated.publishable_with_failed_check, 0, "quote_not_found is a blocking flag under the app's rule");
 });
 
-test("the deterministic number and quote-length flags are counted and block publication under the app's rule", () => {
+test("the number flag is advisory (publishable) while quote_too_short blocks, and both are counted", () => {
   const items = outcome([
     question("أرسل بلاغ «تأخر الاستلام»", ["number_not_in_source"]),
     question("أرسل بلاغ «تأخر الاستلام»", ["quote_too_short"]),
   ]);
   const s = summarize([scoreProcedure(items, canPublishWithFlags)]);
   assert.deepEqual(s.failed_check_counts, { number_not_in_source: 1, quote_too_short: 1 });
-  assert.equal(s.publishable_with_failed_check, 0);
+  assert.equal(s.publishable_with_failed_check, 1, "number_not_in_source is advisory; only quote_too_short blocks");
 });
 
 test("a clean item that passes every check is neither a failure nor counted as publishable-with-failure", () => {

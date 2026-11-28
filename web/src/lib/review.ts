@@ -50,7 +50,7 @@ export async function approvePackage(packageId: string, actor: string): Promise<
   const reviewable = (await listPackageItems(packageId)).filter((item) => item.status === "draft" || item.status === "verified");
   const publishable = reviewable.filter((item) => canPublishWithFlags(item.flags));
   for (const item of publishable) {
-    await transition(item, "approved", actor, "approve_package", item.flags.length > 0 ? `approved despite flags: ${item.flags.join(",")}` : "");
+    await transition(item, "approved", actor, "approve_package", item.flags.length > 0 ? `approved with advisory flags: ${item.flags.join(",")}` : "");
   }
   return { ok: true, approved: publishable.length, skipped: reviewable.length - publishable.length };
 }

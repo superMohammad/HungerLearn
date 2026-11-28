@@ -23,9 +23,11 @@ test("an item with no flags is publishable; every blocking flag refuses publicat
   }
 });
 
-test("style and video flags stay advisory: they warn the trainer but do not block publication", () => {
-  const advisory = ["missing_misconception", "exam_format_repeats_practice", "unknown_clip", "on_screen_text_too_long", "video_shot_count", "no_video"];
+test("style, video and number flags stay advisory: they warn the trainer but do not block publication", () => {
+  const advisory = ["missing_misconception", "exam_format_repeats_practice", "unknown_clip", "on_screen_text_too_long", "video_shot_count", "no_video", "number_not_in_source"];
   assert.equal(canPublishWithFlags(advisory), true);
+  assert.equal(canPublishWithFlags(["number_not_in_source"]), true, "a number written as words in the source must not block");
+  assert.equal(canPublishWithFlags(["quote_too_short"]), false, "quote_too_short stays blocking");
   assert.equal(canPublishWithFlags(["quote_not_found", "judge_unsupported"]), false);
 });
 

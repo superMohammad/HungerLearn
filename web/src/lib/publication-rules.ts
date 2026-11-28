@@ -11,16 +11,16 @@ export function initialItemState(packageStatus: PackageStatus, itemFlags: string
 }
 
 /**
- * Flags that refuse publication: a failed deterministic check (quote, number, shape), an unsupported
- * judge verdict, or a model request for a human. Style and video flags stay advisory. A reviewer can
- * still approve a blocked item through approveItemWithOverride, which records the reason.
+ * Flags that refuse publication: a failed deterministic check (quote, shape), an unsupported judge verdict,
+ * or a model request for a human. Style, video and number flags stay advisory — number_not_in_source only
+ * warns, because the source may write a number as words ("two years" vs "2 years"). A reviewer can still
+ * approve a blocked item through approveItemWithOverride, which records the reason.
  */
 export const BLOCKING_FLAGS: readonly string[] = [
   "quote_not_found",
   "quote_too_short",
   "unknown_clause_ref",
   "judge_unsupported",
-  "number_not_in_source",
   "needs_exactly_one_correct_option",
   "checklist_needs_required_items",
   "order_steps_needs_two_steps",

@@ -19,7 +19,7 @@ import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
-  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update };
+  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update, "generate-all": labels.generateAll };
   return fixed[step] ?? step;
 }
 
@@ -80,7 +80,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const generatingTitles = new Set(jobs.filter((j) => j.status === "running" && j.step.startsWith("generate:")).map((j) => j.step.slice(9)));
   const approved = items.filter((i) => i.status === "approved").length;
   const awaitingReview = items.filter((i) => i.status === "draft" || i.status === "verified").length;
-  const stage = pipelineStage(jobs, procedures.length, packages.size, awaitingReview);
+  const stage = pipelineStage(jobs, versionId, procedures.length, packages.size, awaitingReview);
   const missingPackage = procedures.filter((p) => !packages.has(p.id)).length;
   const showGenerateAll = versionId !== null && missingPackage > 0 && !running;
   const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
@@ -185,7 +185,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
         {procedures.map((p) => {
           const pkg = packages.get(p.id);
           const pkgItems = pkg === undefined ? [] : items.filter((i) => i.packageId === pkg.id);
-          const generating = generatingTitles.has(p.title);
+          const busy = generatingTitles.has(p.title) || running;
           const clauseCount = p.stableIds.filter((sid) => clauseById.has(sid)).length;
           return (
             <li key={p.id} className="rounded-3xl border border-line bg-surface p-5">
@@ -198,8 +198,8 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                     {t.labels.packageStatus[pkg.status]}
                   </Pill>
                 ) : null}
-                {generating ? <Pill tone="accent">{d.generating}</Pill> : null}
-                {!generating ? (
+                {busy ? <Pill tone="accent">{d.generating}</Pill> : null}
+                {!busy ? (
                   <ConfirmForm
                     action={generateProcedureAction.bind(null, p.id)}
                     className="ms-auto"

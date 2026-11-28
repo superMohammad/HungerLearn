@@ -5,7 +5,7 @@ import { approveAction, approvePackageAction, rejectPackageAction, rerenderVideo
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ensureAdmin } from "@/components/guard";
-import { EditQuestionForm, ReviewForm } from "@/components/review-forms";
+import { EditQuestionForm, RejectForm, ReviewForm } from "@/components/review-forms";
 import { CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { citedClauses } from "@/lib/carry-over";
 import { listClauses } from "@/lib/docproc";
@@ -71,7 +71,11 @@ function QueueControls({ filter, doc, selected, documents, t }: { filter: Review
 }
 
 function Queue({ items, selected, filter, doc, limit, t }: { items: TrainingItem[]; selected: string | null; filter: ReviewFilter; doc: string | null; limit: number; t: Dict }) {
-  if (items.length === 0) return <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{t.admin.review.empty}</p>;
+  if (items.length === 0) {
+    const r = t.admin.review;
+    const emptyText = filter === "attention" ? r.emptyAttention : filter === "ready" ? r.emptyReady : r.empty;
+    return <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{emptyText}</p>;
+  }
   return (
     <ul className="grid gap-2" aria-label={t.admin.review.queueAria}>
       {items.map((item) => (
@@ -262,11 +266,7 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
             <ReviewForm action={approveAll} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl border-2 border-brand text-lg font-bold text-brand hover:bg-surface-2">{r.approveAll}</button></ReviewForm>
           </div>
           {item.kind !== "lesson" ? <EditQuestionForm item={item} /> : null}
-          <ReviewForm action={reject} className="flex flex-wrap gap-2">
-            <label className="sr-only" htmlFor="reason">{r.rejectReason}</label>
-            <input id="reason" name="reason" dir="auto" maxLength={500} placeholder={r.rejectPlaceholder} className="min-h-11 flex-1 rounded-xl border border-line bg-bg px-3" />
-            <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-ember px-5 font-bold text-ember hover:bg-ember-bg">{r.reject}</button>
-          </ReviewForm>
+          <RejectForm action={reject} />
         </section>
       ) : null}
 

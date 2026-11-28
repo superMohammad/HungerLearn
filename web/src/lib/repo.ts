@@ -50,6 +50,15 @@ export async function upsertDocument(doc: Omit<HlDocument, "currentVersionId">):
     ON CONFLICT (document_id) DO UPDATE SET title = EXCLUDED.title`;
 }
 
+/** Inserts a NEW document; false when the id already exists (two uploads must never merge into one). */
+export async function insertDocument(doc: Omit<HlDocument, "currentVersionId">): Promise<boolean> {
+  const rows = await sql()<{ document_id: string }[]>`
+    INSERT INTO hl_documents (document_id, title, role, partner_type, language)
+    VALUES (${doc.documentId}, ${doc.title}, ${doc.role}, ${doc.partnerType}, ${doc.language})
+    ON CONFLICT (document_id) DO NOTHING RETURNING document_id`;
+  return rows.length > 0;
+}
+
 export async function setCurrentVersion(documentId: string, versionId: string): Promise<void> {
   await sql()`UPDATE hl_documents SET current_version_id = ${versionId} WHERE document_id = ${documentId}`;
 }

@@ -1,6 +1,6 @@
 import type { TrainingItem } from "@/lib/types";
 
-/** The review queue tabs: flagged items, verified items with no flags, or everything. */
+/** The review queue tabs: flagged items awaiting a decision, verified items with no flags, or everything. */
 export const REVIEW_FILTERS = ["attention", "ready", "all"] as const;
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
@@ -15,7 +15,7 @@ export function isReviewFilter(value: string): value is ReviewFilter {
 export function filterReviewQueue(items: readonly TrainingItem[], filter: ReviewFilter, documentId: string | null): TrainingItem[] {
   return items.filter((item) => {
     if (documentId !== null && item.documentId !== documentId) return false;
-    if (filter === "attention") return item.flags.length > 0;
+    if (filter === "attention") return item.flags.length > 0 && (item.status === "draft" || item.status === "verified");
     if (filter === "ready") return item.status === "verified" && item.flags.length === 0;
     return true;
   });

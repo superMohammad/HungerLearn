@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { uploadNewDocument, uploadNewVersion, type UploadState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
-import { LANGUAGES, ROLES } from "@/lib/types";
+import { LANGUAGES, ROLES, type Role } from "@/lib/types";
 import { uploadErrorMessage, uploadFileError, type UploadErrorKey } from "@/lib/user-messages";
 
 const IDLE: UploadState = { error: null };
@@ -36,6 +36,7 @@ export function NewDocumentForm() {
   const d = t.admin.docs;
   const [state, action, pending] = useActionState(uploadNewDocument, IDLE);
   const [refused, setRefused] = useState<UploadErrorKey | null>(null);
+  const [role, setRole] = useState<Role>("courier");
   return (
     <form
       action={action}
@@ -49,14 +50,10 @@ export function NewDocumentForm() {
         {d.docTitle}
         <input name="title" required minLength={3} dir="auto" className={field} placeholder={d.docTitlePlaceholder} />
       </label>
-      <label className="block text-sm font-medium">
-        {d.docId}
-        <input name="documentId" required pattern="[a-z0-9][a-z0-9\-]{2,60}" dir="ltr" className={`${field} num`} placeholder="courier-pickup-wait" />
-      </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block text-sm font-medium">
           {d.role}
-          <select name="role" className={field} defaultValue="courier">
+          <select name="role" className={field} value={role} onChange={(e) => setRole(e.target.value as Role)}>
             {ROLES.map((r) => <option key={r} value={r}>{t.labels.role[r]}</option>)}
           </select>
         </label>
@@ -67,18 +64,28 @@ export function NewDocumentForm() {
           </select>
         </label>
       </div>
-      <label className="block text-sm font-medium">
-        {d.partnerType}
-        <select name="partnerType" className={field} defaultValue="restaurant">
-          <option value="restaurant">{t.labels.partnerType.restaurant}</option>
-          <option value="cafe">{t.labels.partnerType.cafe}</option>
-        </select>
-      </label>
+      {role === "partner" ? (
+        <label className="block text-sm font-medium">
+          {d.partnerType}
+          <select name="partnerType" className={field} defaultValue="restaurant">
+            <option value="restaurant">{t.labels.partnerType.restaurant}</option>
+            <option value="cafe">{t.labels.partnerType.cafe}</option>
+          </select>
+        </label>
+      ) : null}
       <label className="block text-sm font-medium">
         {d.file}
         <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className={`${field} file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1`} />
         <span className="mt-1 block text-xs text-ink-soft">{d.fileHint}</span>
       </label>
+      <details className="rounded-2xl border border-line p-4">
+        <summary className="cursor-pointer text-sm font-semibold">{d.advanced}</summary>
+        <label className="mt-3 block text-sm font-medium">
+          {d.docId}
+          <input name="documentId" pattern="[a-z0-9][a-z0-9\-]{2,60}" dir="ltr" className={`${field} num`} placeholder={d.docIdPlaceholder} />
+          <span className="mt-1 block text-xs text-ink-soft">{d.docIdHint}</span>
+        </label>
+      </details>
       <UploadError error={refused ?? state.error} />
       <button type="submit" disabled={pending} aria-busy={pending} className="min-h-12 cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-wait disabled:opacity-70">
         {pending ? t.common.uploading : d.submit}

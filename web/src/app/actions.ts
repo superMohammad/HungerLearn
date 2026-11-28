@@ -13,7 +13,8 @@ import { recordQueued, runGeneration, runUploadPipeline } from "@/lib/pipeline";
 import { AnswerSchema } from "@/lib/question-rules";
 import { askReadiness, type AskResult } from "@/lib/readiness";
 import { queueLessonVideo } from "@/lib/media";
-import { getDocument, getItem, getLearner, getProcedure, hasRunningJob, nextVersionId, upsertDocument } from "@/lib/repo";
+import { getDocument, getItem, getLearner, getProcedure, hasRunningJob, latestPackages, listDocuments, listProcedures, nextVersionId, upsertDocument } from "@/lib/repo";
+import { documentIdFromFileName } from "@/lib/uploads";
 import { approveItem, approvePackage, editQuestion, publishApproved, rejectPackage } from "@/lib/review";
 import { checkCredentials, createLearnerAccount, emailTaken, isAuthErrorKey, SignInSchema, SignUpSchema, type AuthErrorKey } from "@/lib/accounts";
 import { endSession, getSession, requireAdmin, requireLearner, startSession } from "@/lib/session";
@@ -119,16 +120,19 @@ function uploadFile(formData: FormData): { ok: true; file: File } | { ok: false;
 
 export async function uploadNewDocument(_previous: UploadState, formData: FormData): Promise<UploadState> {
   await requireAdmin();
+  const file = uploadFile(formData);
+  if (!file.ok) return { error: file.key };
+  // The ID field is optional (advanced): when empty, derive a unique one from the file name.
+  const typedId = String(formData.get("documentId") ?? "").trim();
+  const documentId = typedId === "" ? documentIdFromFileName(file.file.name, (await listDocuments()).map((d) => d.documentId), new Date()) : typedId;
   const fields = NewDocumentSchema.safeParse({
-    documentId: formData.get("documentId"),
+    documentId,
     title: formData.get("title"),
     role: formData.get("role"),
     language: formData.get("language"),
     partnerType: formData.get("role") === "partner" ? formData.get("partnerType") : null,
   });
   if (!fields.success) return { error: uploadFieldsError(fields.error.issues) };
-  const file = uploadFile(formData);
-  if (!file.ok) return { error: file.key };
   await upsertDocument(fields.data);
   const versionId = await nextVersionId(fields.data.documentId);
   const filePath = await saveUpload(file.file, fields.data.documentId, versionId);
@@ -153,6 +157,10 @@ export async function uploadNewVersion(documentId: string, _previous: UploadStat
 
 /** Form state for the review forms: an expected failure (status, flags, …) is shown inline. */
 export type ReviewState = { error: ReviewErrorKey | null };
+
+/** Form state for the document actions (publish, generate): a one-line confirmation after success. */
+export type ConfirmState = { confirmed: boolean };
+const CONFIRMED: ConfirmState = { confirmed: true };
 
 export async function approveAction(itemId: string): Promise<ReviewState> {
   const { actor } = await requireAdmin();
@@ -201,7 +209,7 @@ export async function editQuestionAction(itemId: string, _previous: ReviewState,
   return { error: outcome.ok ? null : outcome.key };
 }
 
-export async function generateProcedureAction(procedureId: string): Promise<void> {
+export async function generateProcedureAction(procedureId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
   await requireAdmin();
   const procedure = await getProcedure(procedureId);
   after(async () => {
@@ -212,21 +220,46 @@ export async function generateProcedureAction(procedureId: string): Promise<void
     }
   });
   revalidatePath(`/admin/documents/${procedure.documentId}`);
+  return CONFIRMED;
 }
 
-export async function rerenderVideoAction(itemId: string): Promise<void> {
+/** Queues every procedure that has no package yet, one after another (never in parallel) on the same queue as the per-procedure button. */
+export async function generateAllAction(documentId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
+  await requireAdmin();
+  const doc = await getDocument(documentId);
+  const versionId = doc.currentVersionId;
+  if (versionId === null) return { confirmed: false };
+  const [procedures, packages] = await Promise.all([listProcedures(documentId, versionId), latestPackages(documentId, versionId)]);
+  const waiting = procedures.filter((p) => !packages.has(p.id));
+  if (waiting.length === 0) return { confirmed: false };
+  after(async () => {
+    for (const procedure of waiting) {
+      try {
+        await runGeneration(procedure.id, "");
+      } catch (error) {
+        console.error("package generation failed", { procedureId: procedure.id, error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
+      }
+    }
+  });
+  revalidatePath(`/admin/documents/${documentId}`);
+  return CONFIRMED;
+}
+
+export async function rerenderVideoAction(itemId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
   await requireAdmin();
   const item = await getItem(itemId);
   if (item.kind !== "lesson") throw new Error(`Item ${itemId} is a ${item.kind}; only lessons have videos`);
   await queueLessonVideo(item.id, await getDocument(item.documentId), item.payload);
   revalidatePath("/admin/review");
+  return CONFIRMED;
 }
 
-export async function publishAction(documentId: string, versionId: string): Promise<void> {
+export async function publishAction(documentId: string, versionId: string, _previous: ConfirmState, _formData: FormData): Promise<ConfirmState> {
   const { actor } = await requireAdmin();
   await publishApproved(documentId, versionId, actor);
   revalidatePath(`/admin/documents/${documentId}`);
   revalidatePath("/admin/review");
+  return CONFIRMED;
 }
 
 // ---------------------------------------------------------------- stage 4: learn

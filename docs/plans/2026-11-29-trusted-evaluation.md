@@ -18,23 +18,30 @@ Post-demo feedback (2026-11-28): "evaluation more trusted". What the v3 run (65 
 ## Scope
 
 ### PR 1 · `feat/trusted-eval`: deterministic gates
-- **Blocking flags:** `canPublishWithFlags(flags)` returns `false` when a flag is in `BLOCKING_FLAGS`: `quote_not_found`, `unknown_clause_ref`, `judge_unsupported`, `number_not_in_source`, `needs_exactly_one_correct_option`, `checklist_needs_required_items`, `order_steps_needs_two_steps`, `timed_decision_needs_time_limit` and `needs_human`. Style flags (`missing_misconception`, `exam_format_repeats_practice`, video flags) stay advisory.
+- **Blocking flags:** `canPublishWithFlags(flags)` returns `false` when a flag is in `BLOCKING_FLAGS`:
+  - quote and source checks: `quote_not_found`, `quote_too_short`, `unknown_clause_ref`, `judge_unsupported`;
+  - question shape: `needs_exactly_one_correct_option`, `checklist_needs_required_items`, `order_steps_needs_two_steps`, `timed_decision_needs_time_limit`;
+  - `needs_human`.
+
+  Style, video and number flags stay advisory.
 - **Override with a reason:**
-  - A reviewer can approve a blocked item only through `approveItemWithOverride(itemId, actor, reason)`. The reason is required, at least 10 characters.
-  - It is recorded as the new item-event action `approve_override` with the reason and the flags.
-  - "Approve package" skips blocked items and says how many it skipped.
-- **Number check:**
-  - A pure `numbersNotInSource(itemText, clauseText)` lists every number in the item's text (prompt, options, scene, feedback, key points) that does not occur in its cited clauses, after `foldDigits`.
-  - A non-empty result adds the `number_not_in_source` flag.
-  - It is applied at generation and on a human edit.
-- **Minimum quote length:** a quote must have at least 3 words (`quote_too_short`, blocking), so a one-word quote can no longer "pass" the quote check.
-- **Atomic generation:**
-  - A package and all its items and events are written in one transaction (`sql().begin`).
-  - Videos are queued only after the commit.
-- **Review UI:**
-  - Blocked items show "This item can't be published until it's fixed, or approve it with a reason".
-  - The approve-with-reason form appears.
-  - The generation eval's `publishable_with_failed_check` becomes 0, and its unit test changes with the rule.
+  - A reviewer can approve a **blocked, not-yet-approved** item only through `approveItemWithOverride` (reason ≥ 10 characters). It is recorded as `approve_override`, with the note `flags: … | reason: …`.
+  - "Approve package" approves only publishable items and says how many it skipped.
+  - Publishing also holds back approved items that fail the gate and have no override event, which covers approvals made before this change and carried-over items.
+- **Number check (advisory, decided after measuring):**
+  - `number_not_in_source` lists numbers in the item's **rule text** that its cited source doesn't print. For questions, that is the correct options, `correct_order` and feedback; for lessons, the title, key points, on-screen text and narration.
+  - It does not check the scene, the prompt or wrong options, because distractors carry wrong numbers on purpose and scenarios carry made-up ones.
+  - It is advisory, not blocking, because a source may write a number in words ("two years" vs "2 years").
+  - On the 293 v3 items, checking all text flagged 44 items (mostly false alarms) and rule text only flagged 16.
+- **Minimum quote length:** a quote needs at least 3 words (`quote_too_short`, blocking). It flags 8 of the 293 v3 items.
+- **Edits keep what they cannot recompute:** an edited question keeps `needs_human` and `unknown_clause_ref`.
+- **Atomic writes:**
+  - A package, its items and its events are written in one transaction, and videos are queued after the commit.
+  - Each review status change is a transaction with an optimistic status check.
+- **Review UI:** blocked items show one plain line ("This item failed a check…") and the approve-with-reason form.
+- **Eval:**
+  - `publishable_with_failed_check` counts items with a blocking or eval-only failure that the rule would still publish. It is 0 by construction once the gate is in.
+  - Advisory-only items are reported separately as `publishable_with_advisory_flag`.
 
 ### PR 2 · `feat/judge-eval`: independent judge and its own score (stacked on PR 1)
 - **Separate judge model:**

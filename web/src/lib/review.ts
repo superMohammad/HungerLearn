@@ -6,8 +6,12 @@ import { generatePackageFor } from "@/lib/pipeline";
 import { blockedFromPublishing, canPublishWithFlags } from "@/lib/publication-rules";
 import { getDocument, getItem, getPackage, listPackageItems } from "@/lib/repo";
 import type { ItemEventAction, ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
+import type { ReviewErrorKey } from "@/lib/user-messages";
 
 const REVIEWABLE: ItemStatus[] = ["draft", "verified", "approved"];
+
+/** Expected review failures return a dictionary key; only unexpected errors (DB, unknown ids) throw. */
+export type ReviewOutcome = { ok: true } | { ok: false; key: ReviewErrorKey };
 
 async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: ItemEventAction, note: string): Promise<void> {
   await sql()`UPDATE training_items SET status = ${to}, updated_at = now() WHERE id = ${item.id}`;
@@ -16,30 +20,24 @@ async function transition(item: TrainingItem, to: ItemStatus, actor: string, act
     VALUES (${item.id}, ${actor}, ${action}, ${item.status}, ${to}, ${item.versionId}, ${note})`;
 }
 
-function requireStatus(item: TrainingItem, allowed: ItemStatus[], action: ItemEventAction): void {
-  if (!allowed.includes(item.status)) {
-    throw new Error(`Cannot ${action} item ${item.id}: status is ${item.status}, expected one of ${allowed.join(", ")}`);
-  }
-}
-
-export async function approveItem(itemId: string, actor: string): Promise<void> {
+export async function approveItem(itemId: string, actor: string): Promise<ReviewOutcome> {
   const item = await getItem(itemId);
-  requireStatus(item, ["draft", "verified"], "approve");
-  if (!canPublishWithFlags(item.flags)) throw new Error(`Item ${itemId} cannot be approved with flags: ${item.flags.join(",")}`);
+  if (item.status !== "draft" && item.status !== "verified") return { ok: false, key: "status" };
+  if (!canPublishWithFlags(item.flags)) return { ok: false, key: "flags" };
   await transition(item, "approved", actor, "approve", item.flags.length > 0 ? `approved despite flags: ${item.flags.join(",")}` : "");
+  return { ok: true };
 }
 
 /** Approves every reviewable item of a package (the reviewer has seen the whole package). */
-export async function approvePackage(packageId: string, actor: string): Promise<void> {
+export async function approvePackage(packageId: string, actor: string): Promise<ReviewOutcome> {
   const reviewable = (await listPackageItems(packageId)).filter((item) => item.status === "draft" || item.status === "verified");
   // Refuse the whole package, before approving anything, rather than skipping blocked items silently.
   const blocked = blockedFromPublishing(reviewable);
-  if (blocked.length > 0) {
-    throw new Error(`Package ${packageId} cannot be approved: ${blocked.map((i) => `item ${i.id} has flags ${i.flags.join(",")}`).join("; ")}`);
-  }
+  if (blocked.length > 0) return { ok: false, key: "flags" };
   for (const item of reviewable) {
     await transition(item, "approved", actor, "approve_package", item.flags.length > 0 ? `approved despite flags: ${item.flags.join(",")}` : "");
   }
+  return { ok: true };
 }
 
 /** Reject sends the package back to Stage 2: its items are rejected and a new package is generated with the reason. */
@@ -52,13 +50,11 @@ export async function rejectPackage(packageId: string, actor: string, reason: st
 }
 
 /** A human edit (prompt, feedback, option texts) is re-checked by the same gate before approval. */
-export async function editQuestion(itemId: string, actor: string, edit: { prompt: string; feedback: string; optionTexts: string[] }): Promise<void> {
+export async function editQuestion(itemId: string, actor: string, edit: { prompt: string; feedback: string; optionTexts: string[] }): Promise<ReviewOutcome> {
   const item = await getItem(itemId);
-  requireStatus(item, REVIEWABLE, "edit");
-  if (item.kind === "lesson") throw new Error(`Item ${itemId} is a lesson; only questions are editable`);
-  if (edit.optionTexts.length !== item.payload.options.length) {
-    throw new Error(`Edit has ${edit.optionTexts.length} options, question ${itemId} has ${item.payload.options.length}`);
-  }
+  if (!REVIEWABLE.includes(item.status)) return { ok: false, key: "status" };
+  if (item.kind === "lesson") return { ok: false, key: "lessonEdit" };
+  if (edit.optionTexts.length !== item.payload.options.length) return { ok: false, key: "optionCount" };
   const payload: QuestionPayload = {
     ...item.payload,
     prompt: edit.prompt,
@@ -67,13 +63,14 @@ export async function editQuestion(itemId: string, actor: string, edit: { prompt
   };
   const [doc, clauses] = await Promise.all([getDocument(item.documentId), listClauses(item.documentId, item.versionId)]);
   const clause = clauses.find((c) => c.stableId === item.stableId);
-  if (clause === undefined) throw new Error(`Clause ${item.stableId} not found in ${item.documentId} ${item.versionId}`);
+  if (clause === undefined) return { ok: false, key: "clauseMissing" };
   const verdict = await verifyEditedQuestion(doc, item.versionId, payload, item.quote, clause);
   await sql()`
     UPDATE training_items SET payload = ${sql().json(payload)}, flags = ${sql().json(verdict.flags)}, judge_reason = ${verdict.judgeReason},
            updated_at = now()
     WHERE id = ${itemId}`;
   await transition(item, verdict.flags.length === 0 ? "verified" : "draft", actor, "edit", verdict.flags.join(","));
+  return { ok: true };
 }
 
 /** Publishes every approved item of a document version. Learners only ever see published items. */

@@ -101,6 +101,64 @@ test.describe("F02 sign-in, guards and sign-out", () => {
   });
 });
 
+test.describe("F03 upload: expected failures are one short translated sentence", () => {
+  for (const { lang, dir } of LANGS) {
+    row(`a wrong file type is refused inline, before anything is saved (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      // Scoped to the upload form: the header has its own submit (sign-out) and Next adds a route-announcer alert.
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload message");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-message-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "notes.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileType);
+      await expect(page).toHaveURL(/\/admin$/);
+      await expect(page.locator("html")).toHaveAttribute("dir", dir);
+      // An expected error keeps the admin's input: no React 19 form-action reset.
+      await expect(form.locator('input[name="title"]')).toHaveValue("Verify upload message");
+      await expect(form.locator('input[name="documentId"]')).toHaveValue(`verify-upload-message-${lang}`);
+      // Nothing was saved: a fresh /admin does not list the rejected document.
+      await page.goto("/admin");
+      await expect(page.getByText(`verify-upload-message-${lang}`)).toHaveCount(0);
+    });
+
+    row(`a 5 MB file reaches the upload action and gets the form's own answer (${lang})`, async (page) => {
+      // Over Next's default 1 MB server-action body limit; a title over 200 characters makes the action answer
+      // with its "fields" key instead of saving, so nothing is uploaded or processed.
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("x".repeat(201));
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.fields, { timeout: 30_000 });
+    });
+
+    row(`a file over 20 MB is refused before it is sent (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
+      await form.locator('input[name="title"]').fill("Verify upload size");
+      await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
+      await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(25 * 1024 * 1024, "a") });
+      await form.locator('button[type="submit"]').click();
+      await expect(form.getByRole("alert")).toHaveText(DICTIONARIES[lang].errors.upload.fileSize);
+    });
+
+    row(`an unknown page shows the translated not-found message (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      const response = await page.goto(`/${lang}/no-such-page`);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByText(DICTIONARIES[lang].errors.notFound)).toBeVisible();
+    });
+  }
+});
+
 test.describe("F08 scoreboard page", () => {
   for (const { lang, dir } of LANGS) {
     row(`shows the six metric cards for the admin (${lang})`, async (page) => {

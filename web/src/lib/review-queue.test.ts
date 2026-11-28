@@ -28,8 +28,8 @@ test("isReviewFilter accepts only the three tab values", () => {
   assert.ok(!isReviewFilter("published"));
 });
 
-test("attention keeps only flagged items, whatever their status", () => {
-  assert.deepEqual(filterReviewQueue(ITEMS, "attention", null).map((i) => i.id), ["a", "d", "e"]);
+test("attention keeps flagged items still awaiting a decision (draft or verified), not already-decided ones", () => {
+  assert.deepEqual(filterReviewQueue(ITEMS, "attention", null).map((i) => i.id), ["a", "e"]);
 });
 
 test("ready keeps verified items with no flags", () => {
@@ -42,6 +42,6 @@ test("all keeps every item in order", () => {
 
 test("the document filter narrows the queue and combines with the tab", () => {
   assert.deepEqual(filterReviewQueue(ITEMS, "all", "doc-1").map((i) => i.id), ["a", "b", "e"]);
-  assert.deepEqual(filterReviewQueue(ITEMS, "attention", "doc-2").map((i) => i.id), ["d"]);
+  assert.deepEqual(filterReviewQueue(ITEMS, "attention", "doc-2").map((i) => i.id), []);
   assert.deepEqual(filterReviewQueue(ITEMS, "ready", "doc-2").map((i) => i.id), []);
 });

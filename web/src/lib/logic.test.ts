@@ -67,7 +67,10 @@ test("numbersInText skips list markers (1. / 2) / #3) but keeps decimals and tim
   assert.deepEqual(numbersInText("1. Request status"), []);
   assert.deepEqual(numbersInText("2) Wait"), []);
   assert.deepEqual(numbersInText("#3"), []);
-  assert.deepEqual(numbersInText("1. Request status 2) Wait #3"), []);
+  assert.deepEqual(numbersInText("1. Request status\n  2) Wait\n#3"), []);
+  assert.deepEqual(numbersInText("Wait 10."), ["10"], "a number ending a sentence is not a list marker");
+  assert.deepEqual(numbersInText("(within 10)"), ["10"], "a number closing a parenthesis is not a list marker");
+  assert.deepEqual(numbersInText("انتظر ١٠."), ["10"]);
   assert.deepEqual(numbersInText("1."), [], "a trailing dot at end of text is a list marker");
   assert.deepEqual(numbersInText("1. Wait 15 minutes"), ["15"], "the real number after a list marker is kept");
   assert.deepEqual(numbersInText("10.5"), ["10.5"], "a decimal is not a list marker");

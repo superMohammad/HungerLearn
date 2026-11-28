@@ -52,7 +52,8 @@ const LETTER_CHAR = /\p{L}/u;
 /**
  * The numbers printed in a text, after folding Arabic-Indic digits: integers, decimals (10.5) and times
  * (10:30), each occurrence in order. Skipped: a digit run touching a letter (letter-digit tokens B7, CW02),
- * and list markers — a run followed by ")", by "." then whitespace/end, or preceded by "#". Decimals and
+ * and list markers — a run at the start of a line followed by ")" or by "." then whitespace/end, or a run
+ * preceded by "#". A number ending a sentence ("wait 10.") or closing a parenthesis ("(within 10)") is kept. Decimals and
  * times keep their internal "." / ":" because the whole run is matched at once.
  */
 export function numbersInText(text: string): string[] {
@@ -66,7 +67,8 @@ export function numbersInText(text: string): string[] {
     const after = folded[end] ?? "";
     const afterDot = folded[end + 1] ?? "";
     const letterToken = LETTER_CHAR.test(before) || LETTER_CHAR.test(after);
-    const listMarker = after === ")" || before === "#" || (after === "." && (afterDot === "" || /\s/.test(afterDot)));
+    const lineStart = /(^|\n)[ \t]*$/.test(folded.slice(0, match.index));
+    const listMarker = before === "#" || (lineStart && (after === ")" || (after === "." && (afterDot === "" || /\s/.test(afterDot)))));
     if (!letterToken && !listMarker) numbers.push(match[0]);
     match = run.exec(folded);
   }

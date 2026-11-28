@@ -10,12 +10,12 @@ in both languages. Tokens live in `web/src/app/globals.css`; this file is the ru
 | Token | Value | Use |
 |---|---|---|
 | `--bg` | `#FFFCF3` | Page background: warm near-white. Never pure white, never brown. |
-| `--surface` | `#FFFFFF` | Cards, panels, header/footer bands, chips over photos. |
+| `--surface` | `#FFFFFF` | Cards, panels, the footer band, chips over photos. The sticky header is `--bg` at 95 %. |
 | `--surface-2` | `#FFF6D6` | Secondary surfaces: tinted bands (landing journey), hover washes, meter tracks. |
 | `--line` | `#F0E4C4` | Hairline borders and dividers between light surfaces. |
 | `--ink` | `#471C09` | Primary text and headings. |
 | `--ink-soft` | `#7A4A3A` | Secondary text, captions, body copy. |
-| `--brand` | `#5E2D20` | Brand colour: links, step numbers, emphasis, primary button fill (`text-white` on it). |
+| `--brand` | `#5E2D20` | Brand colour: links, step numbers, emphasis, primary button fill (`text-bg` on it). |
 | `--accent` | `#FFD700` | HungerStation yellow: rules, dots, highlights, the CTA band. Text on it is `--on-accent`. |
 | `--accent-strong` | `#F5C400` | Hover/pressed state of accent fills. |
 | `--on-accent` | `#471C09` | The only text colour allowed on yellow. White on `#FFD700` is forbidden. |

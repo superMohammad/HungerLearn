@@ -42,8 +42,8 @@ async function LearnerHome() {
           {updated.map((p) => (
             <div key={`${p.documentId}/${p.procedureKey}`} className="rounded-3xl border border-ember bg-ember-bg p-5 text-ink">
               <p className="flex items-center gap-2 font-bold text-ember"><WarnIcon />{t.learn.whatChanged}</p>
-              <p className="mt-2"><bdi className="font-semibold" dir="auto">{p.title}</bdi> · {t.learn.updatedNote}</p>
-              <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="mt-3 inline-flex min-h-11 items-center rounded-2xl border border-ember px-4 text-sm font-bold text-ember hover:bg-surface">
+              <p className="mt-2"><bdi className="font-semibold" dir="auto">{p.title}</bdi>{t.learn.noteSeparator}{t.learn.updatedNote}</p>
+              <Link href={`/learn/${p.documentId}/${p.procedureKey}?changes=1`} className="mt-3 inline-flex min-h-11 items-center rounded-2xl border border-ember px-4 text-sm font-bold text-ember hover:bg-surface">
                 {t.learn.seeChanges}
               </Link>
             </div>

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { generateProcedureAction, publishAction } from "@/app/actions";
+import { generateAllAction, generateProcedureAction, publishAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { ConfirmForm } from "@/components/confirm-form";
 import { ensureAdmin } from "@/components/guard";
 import { Card, CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
+import { pipelineStage } from "@/lib/pipeline-stage";
 import { reasonLabel } from "@/lib/reasons";
 import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
 import type { Dict } from "@/lib/i18n";
@@ -17,8 +19,29 @@ import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
 function stepLabel(step: string, labels: Dict["admin"]["doc"]["step"]): string {
   if (step.startsWith("generate:")) return labels.generate(step.slice("generate:".length));
-  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update };
+  const fixed: Record<string, string> = { queued: labels.queued, understand: labels.understand, procedures: labels.procedures, update: labels.update, "generate-all": labels.generateAll };
   return fixed[step] ?? step;
+}
+
+/** Four-step progress (Read → Procedures → Training → Review); every step carries a label and a state word, never colour alone. */
+function StageStepper({ stage, d }: { stage: 0 | 1 | 2 | 3 | 4; d: Dict["admin"]["doc"] }) {
+  const steps = [d.stage.read, d.stage.procedures, d.stage.training, d.stage.review];
+  return (
+    <ol className="mb-8 flex flex-wrap gap-2" aria-label={d.stepperAria}>
+      {steps.map((label, i) => {
+        const state = i < stage ? "done" : i === stage ? "current" : "upcoming";
+        const stateWord = state === "done" ? d.stageState.done : state === "current" ? d.stageState.current : d.stageState.upcoming;
+        const tone = state === "current" ? "border-accent bg-accent text-on-accent" : state === "done" ? "border-line bg-surface text-brand" : "border-line bg-surface text-ink-soft";
+        return (
+          <li key={label} className={`flex items-center gap-2 rounded-2xl border px-4 py-2 text-sm font-semibold ${tone}`}>
+            {state === "done" ? <CheckIcon /> : <span className="num">{i + 1}</span>}
+            <span>{label}</span>
+            <span className={`text-xs font-normal ${state === "current" ? "text-on-accent" : "text-ink-soft"}`}>{stateWord}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function ItemChip({ item, t }: { item: TrainingItem; t: Dict }) {
@@ -56,6 +79,10 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const statusOf = new Map((report?.clauses ?? []).filter((c) => c.stable_id !== null).map((c) => [c.stable_id as string, c]));
   const generatingTitles = new Set(jobs.filter((j) => j.status === "running" && j.step.startsWith("generate:")).map((j) => j.step.slice(9)));
   const approved = items.filter((i) => i.status === "approved").length;
+  const awaitingReview = items.filter((i) => i.status === "draft" || i.status === "verified").length;
+  const stage = pipelineStage(jobs, versionId, procedures.length, packages.size, awaitingReview);
+  const missingPackage = procedures.filter((p) => !packages.has(p.id)).length;
+  const showGenerateAll = versionId !== null && missingPackage > 0 && !running;
   const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
   const isV2 = report !== null && report.old_version_id !== null;
 
@@ -66,10 +93,13 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
         <bdi className="num">{documentId}</bdi> · {versionId === null ? "…" : <NumText text={d.uploads(uploadNumber(versionId), versions.length)} />}
       </PageHeader>
 
-      <div className="mb-8 grid gap-6 lg:grid-cols-[1fr_360px]">
-        <Card className="">
-          <h2 className="text-lg font-bold">{d.pipeline}</h2>
-          {jobs.length === 0 ? <p className="mt-2 text-ink-soft">{d.notStarted}</p> : null}
+      <StageStepper stage={stage} d={d} />
+
+      {/* Raw pipeline steps stay one click away; they open by themselves only when the latest step failed (jobs are newest first). */}
+      <section className="mb-6" aria-label={d.pipeline}>
+      {jobs.length === 0 ? <p className="mt-2 text-ink-soft">{d.notStarted}</p> : (
+        <details open={jobs[0]?.status === "failed"}>
+          <summary className="cursor-pointer text-sm font-semibold text-ink-soft">{d.details}</summary>
           <ol className="mt-3 grid gap-2">
             {jobs.map((j) => (
               <li key={j.id} className="flex flex-wrap items-center gap-3 text-sm">
@@ -91,18 +121,26 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
               </li>
             ))}
           </ol>
-        </Card>
+        </details>
+      )}
+      </section>
+
+      <div className="mb-8 grid max-w-xl gap-6">
         <Card className="">
           <h2 className="text-lg font-bold">{d.publishTitle}</h2>
           <p className="mt-1 text-sm text-ink-soft">
             {d.approvedWaiting}<span className="num text-ink">{approved}</span>{d.onlyPublished}
           </p>
           {publish !== null ? (
-            <form action={publish} className="mt-3">
-              <button type="submit" disabled={approved === 0} className="min-h-11 w-full cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50">
-                {d.publish(approved)}
-              </button>
-            </form>
+            <ConfirmForm
+              action={publish}
+              className="mt-3"
+              buttonClassName="min-h-11 w-full cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
+              label={d.publish(approved)}
+              pendingLabel={d.publishing}
+              confirmation={d.published}
+              disabled={approved === 0}
+            />
           ) : null}
           <NewVersionForm key={versions.length} documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
@@ -132,12 +170,23 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
         {d.procedures} <span className="num text-ink-soft">({procedures.length})</span>
         <span className="ms-3 text-sm font-normal text-ink-soft">{d.clauses}<span className="num">{clauses.length}</span></span>
       </h2>
+      {showGenerateAll ? (
+        <ConfirmForm
+          action={generateAllAction.bind(null, documentId)}
+          className="mb-4"
+          buttonClassName="min-h-11 cursor-pointer rounded-2xl bg-accent px-5 font-bold text-on-accent hover:bg-accent-strong disabled:cursor-wait disabled:opacity-70"
+          label={d.generateAll}
+          pendingLabel={d.generatingAll}
+          confirmation={d.generateAllQueued}
+          disabled={false}
+        />
+      ) : null}
       <ol className="grid gap-4">
         {procedures.map((p) => {
           const pkg = packages.get(p.id);
           const pkgItems = pkg === undefined ? [] : items.filter((i) => i.packageId === pkg.id);
-          const generating = generatingTitles.has(p.title);
-          const generate = generateProcedureAction.bind(null, p.id);
+          const busy = generatingTitles.has(p.title) || running;
+          const clauseCount = p.stableIds.filter((sid) => clauseById.has(sid)).length;
           return (
             <li key={p.id} className="rounded-3xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-center gap-2">
@@ -149,19 +198,19 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                     {t.labels.packageStatus[pkg.status]}
                   </Pill>
                 ) : null}
-                {generating ? <Pill tone="accent">{d.generating}</Pill> : null}
-                {!generating ? (
-                  <form action={generate} className="ms-auto">
-                    {pkg === undefined ? (
-                      <button type="submit" className="min-h-11 cursor-pointer rounded-2xl bg-accent px-5 font-bold text-on-accent hover:bg-accent-strong">
-                        {d.generate}
-                      </button>
-                    ) : (
-                      <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-line px-4 text-sm font-semibold text-ink-soft hover:bg-surface-2 hover:text-ink">
-                        {d.regenerate}
-                      </button>
-                    )}
-                  </form>
+                {busy ? <Pill tone="accent">{d.generating}</Pill> : null}
+                {!busy ? (
+                  <ConfirmForm
+                    action={generateProcedureAction.bind(null, p.id)}
+                    className="ms-auto"
+                    buttonClassName={pkg === undefined
+                      ? "min-h-11 cursor-pointer rounded-2xl bg-accent px-5 font-bold text-on-accent hover:bg-accent-strong disabled:cursor-wait disabled:opacity-70"
+                      : "min-h-11 cursor-pointer rounded-2xl border border-line px-4 text-sm font-semibold text-ink-soft hover:bg-surface-2 hover:text-ink disabled:cursor-wait disabled:opacity-70"}
+                    label={pkg === undefined ? d.generate : d.regenerate}
+                    pendingLabel={d.generating}
+                    confirmation={d.generateQueued}
+                    disabled={false}
+                  />
                 ) : null}
               </div>
               {p.steps.length > 0 ? (
@@ -169,27 +218,31 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
                   {p.steps.map((s, i) => <li key={i}><span className="num">{i + 1}.</span> {s}</li>)}
                 </ol>
               ) : null}
-              <div className="mt-3 grid gap-2">
-                {p.stableIds.map((sid) => {
-                  const c = clauseById.get(sid);
-                  const change = statusOf.get(sid);
-                  if (c === undefined) return null;
-                  const reasons = (change?.change_reasons ?? []).filter((r) => r !== "location changed");
-                  return (
-                    <blockquote key={sid} className="rounded-2xl bg-bg p-3">
-                      <span className="mb-1 flex flex-wrap gap-2 text-xs text-ink-soft">
-                        {c.page !== null ? <span className="num">{t.common.page(c.page)}</span> : null}
-                        <span className="num" dir="ltr">{sid.slice(0, 8)}</span>
-                        {isV2 && change !== undefined ? (
-                          <Pill tone={change.status === "changed" || change.status === "added" ? "warn" : "neutral"}>{t.labels.clauseStatus[change.status as ClauseStatus]}</Pill>
-                        ) : null}
-                      </span>
-                      <span className="source-quote block" dir="auto">{c.quote}</span>
-                      {reasons.length > 0 ? <span className="mt-1 block text-sm text-ember">{reasons.map((r) => reasonLabel(r, t.reasons)).join(" · ")}</span> : null}
-                    </blockquote>
-                  );
-                })}
-              </div>
+              {clauseCount > 0 ? (
+                <details className="mt-3 rounded-2xl border border-line p-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-ink-soft">{d.sourceClauses(clauseCount)}</summary>
+                  <div className="mt-2 grid gap-2">
+                    {p.stableIds.map((sid) => {
+                      const c = clauseById.get(sid);
+                      const change = statusOf.get(sid);
+                      if (c === undefined) return null;
+                      const reasons = (change?.change_reasons ?? []).filter((r) => r !== "location changed");
+                      return (
+                        <blockquote key={sid} className="rounded-2xl bg-bg p-3">
+                          <span className="mb-1 flex flex-wrap gap-2 text-xs text-ink-soft">
+                            {c.page !== null ? <span className="num">{t.common.page(c.page)}</span> : null}
+                            {isV2 && change !== undefined ? (
+                              <Pill tone={change.status === "changed" || change.status === "added" ? "warn" : "neutral"}>{t.labels.clauseStatus[change.status as ClauseStatus]}</Pill>
+                            ) : null}
+                          </span>
+                          <span className="source-quote block" dir="auto">{c.quote}</span>
+                          {reasons.length > 0 ? <span className="mt-1 block text-sm text-ember">{reasons.map((r) => reasonLabel(r, t.reasons)).join(" · ")}</span> : null}
+                        </blockquote>
+                      );
+                    })}
+                  </div>
+                </details>
+              ) : null}
               {pkg !== undefined ? (
                 <div className="mt-3 grid gap-2">
                   {pkg.skipReason !== null ? <p className="text-sm text-ink-soft" dir="auto">{pkg.skipReason}</p> : null}

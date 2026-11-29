@@ -45,6 +45,18 @@ export async function recordQueued(documentId: string, versionId: string): Promi
   return job.id;
 }
 
+/** Recorded before a generate-all batch returns, so the page polls and hides the generate buttons while it runs. */
+export async function recordGenerateAll(documentId: string, versionId: string): Promise<number> {
+  const [job] = await sql()<{ id: number }[]>`
+    INSERT INTO pipeline_jobs (document_id, version_id, step, status) VALUES (${documentId}, ${versionId}, 'generate-all', 'running') RETURNING id`;
+  return job.id;
+}
+
+/** Closes a job recorded ahead of the background work (recordQueued / recordGenerateAll). */
+export async function completeJob(jobId: number, status: "done" | "failed", error: string): Promise<void> {
+  await sql()`UPDATE pipeline_jobs SET status = ${status}, error = ${error}, finished_at = now() WHERE id = ${jobId}`;
+}
+
 // ---------------------------------------------------------------- stage 2: one package per procedure
 
 /** Generates, verifies, and stores the training package of one procedure, then queues its video. */

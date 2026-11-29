@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { LangSwitch } from "@/components/lang-switch";
 import { DICTIONARIES, otherLanguage } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
@@ -12,8 +12,7 @@ export function Logo({ size }: { size: "sm" | "lg" }) {
   const width = Math.round((height * 448) / 184);
   return (
     <span className="inline-flex">
-      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block dark:hidden" />
-      <Image src="/brand/hungerlearn-logo-light.png" alt="HungerLearn" width={width} height={height} className="hidden dark:block" />
+      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block" />
     </span>
   );
 }
@@ -23,11 +22,12 @@ export type NavLink = { href: string; label: string };
 /**
  * Site header, sticky, never wraps; the nav scrolls sideways on narrow screens. The logo always sits
  * at the top right: first child in RTL, and the row is reversed in LTR (the nav keeps its own order).
+ * `persona` (the account menu: name, then sign out) streams in after the session read; the language switch
+ * is static and sits at the outer edge, next to sign out, in both languages.
  */
 export async function TopBar({ links, persona }: { links: NavLink[]; persona: ReactNode }) {
   const lang = await getLang();
   const t = DICTIONARIES[lang];
-  const other = otherLanguage(lang);
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
       <div className={`mx-auto flex h-16 max-w-7xl flex-nowrap items-center gap-4 px-4 sm:gap-8 sm:px-8 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
@@ -41,9 +41,9 @@ export async function TopBar({ links, persona }: { links: NavLink[]; persona: Re
             </Link>
           ))}
         </nav>
-        <div className="flex shrink-0 items-center gap-2">
-          <LangSwitch to={other} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
-          {persona}
+        <div className={`flex shrink-0 items-center gap-2 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
+          <Suspense fallback={null}>{persona}</Suspense>
+          <LangSwitch to={otherLanguage(lang)} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
         </div>
       </div>
     </header>

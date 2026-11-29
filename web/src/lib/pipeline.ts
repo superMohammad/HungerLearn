@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { carriesOver, changeLines, clauseStatuses } from "@/lib/carry-over";
 import { getComparison, listClauses, listVersionIssues, runDocproc } from "@/lib/docproc";
 import { zeroClausesError } from "@/lib/docproc-issues";
-import { buildPackage, groupProcedures, nameProcedure } from "@/lib/generation";
+import { buildPackage, groupProcedures, nameProcedure, translateProcedureTitles } from "@/lib/generation";
 import { flagAffectedLearners } from "@/lib/learning";
 import { copyLessonVideo, queueLessonVideo } from "@/lib/media";
 import { initialItemState } from "@/lib/publication-rules";
@@ -13,6 +13,7 @@ import {
   getDocument,
   getProcedure,
   insertProcedure,
+  setTitleTranslations,
   latestPackages,
   listPackageItems,
   listProcedures,
@@ -43,6 +44,18 @@ export async function recordQueued(documentId: string, versionId: string): Promi
   const [job] = await sql()<{ id: number }[]>`
     INSERT INTO pipeline_jobs (document_id, version_id, step, status) VALUES (${documentId}, ${versionId}, 'queued', 'running') RETURNING id`;
   return job.id;
+}
+
+/** Recorded before a generate-all batch returns, so the page polls and hides the generate buttons while it runs. */
+export async function recordGenerateAll(documentId: string, versionId: string): Promise<number> {
+  const [job] = await sql()<{ id: number }[]>`
+    INSERT INTO pipeline_jobs (document_id, version_id, step, status) VALUES (${documentId}, ${versionId}, 'generate-all', 'running') RETURNING id`;
+  return job.id;
+}
+
+/** Closes a job recorded ahead of the background work (recordQueued / recordGenerateAll). */
+export async function completeJob(jobId: number, status: "done" | "failed", error: string): Promise<void> {
+  await sql()`UPDATE pipeline_jobs SET status = ${status}, error = ${error}, finished_at = now() WHERE id = ${jobId}`;
 }
 
 // ---------------------------------------------------------------- stage 2: one package per procedure
@@ -118,6 +131,17 @@ async function markOutdated(items: TrainingItem[], newVersionId: string): Promis
   }
 }
 
+/**
+ * Translates the titles of a version's procedures that have none yet (new procedures; carried-over ones keep
+ * theirs), in one LLM call. Used by the upload pipeline and by scripts/translate-titles.mts for older versions.
+ */
+export async function translateMissingTitles(doc: HlDocument, versionId: string): Promise<number> {
+  const missing = (await listProcedures(doc.documentId, versionId)).filter((p) => p.titleTranslation === null);
+  if (missing.length === 0) return 0;
+  await setTitleTranslations(await translateProcedureTitles(doc, versionId, missing));
+  return missing.length;
+}
+
 /** Procedures of the new version: old procedures keep their key; clauses nobody owns are grouped anew. */
 async function carryProcedures(doc: HlDocument, oldVersionId: string, newVersionId: string): Promise<void> {
   const [oldProcedures, newClauses] = await Promise.all([listProcedures(doc.documentId, oldVersionId), listClauses(doc.documentId, newVersionId)]);
@@ -128,13 +152,13 @@ async function carryProcedures(doc: HlDocument, oldVersionId: string, newVersion
     const stableIds = p.stableIds.filter((s) => present.has(s));
     if (stableIds.length === 0) continue;
     stableIds.forEach((s) => owned.add(s));
-    await insertProcedure({ documentId: doc.documentId, versionId: newVersionId, procedureKey: p.procedureKey, ordinal, title: p.title, steps: p.steps, stableIds });
+    await insertProcedure({ documentId: doc.documentId, versionId: newVersionId, procedureKey: p.procedureKey, ordinal, title: p.title, titleTranslation: p.titleTranslation, steps: p.steps, stableIds });
     ordinal += 1;
   }
   const orphans = newClauses.filter((c) => !owned.has(c.stableId));
   if (orphans.length === 0) return;
   for (const draft of await groupProcedures(doc, newVersionId, orphans)) {
-    await insertProcedure({ documentId: doc.documentId, versionId: newVersionId, procedureKey: randomUUID(), ordinal, ...draft });
+    await insertProcedure({ documentId: doc.documentId, versionId: newVersionId, procedureKey: randomUUID(), ordinal, ...draft, titleTranslation: null });
     ordinal += 1;
   }
 }
@@ -187,7 +211,8 @@ async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersion
       continue;
     }
     await generatePackageFor(next.id, "");
-    // Stored with the notification, so it is written in the document's language like the training itself.
+    // Kept as the record of what changed for these learners, in the document's language. The learner page does not
+    // show this text: it builds its notice from the needs_refresh mastery rows, in the UI language.
     const labels = DICTIONARIES[doc.language].reasons;
     const lines = changeLines(report, new Set([...old.stableIds, ...next.stableIds]), labels);
     const message = `${labels.update(old.title, newVersionId)}\n${lines.join("\n")}`;
@@ -219,7 +244,7 @@ export async function runUploadPipeline(documentId: string, versionId: string, f
     await withJob(documentId, versionId, "procedures", async () => {
       const drafts = await groupProcedures(doc, versionId, clauses);
       for (const [ordinal, d] of drafts.entries()) {
-        await insertProcedure({ documentId, versionId, procedureKey: randomUUID(), ordinal, ...d });
+        await insertProcedure({ documentId, versionId, procedureKey: randomUUID(), ordinal, ...d, titleTranslation: null });
       }
     });
   } else {
@@ -227,5 +252,8 @@ export async function runUploadPipeline(documentId: string, versionId: string, f
     if (report === null) throw new Error(`docproc stored no comparison for ${documentId} ${versionId}`);
     await withJob(documentId, versionId, "update", () => applyNewVersion(doc, previousVersionId, versionId, report));
   }
+  // The version becomes current first: translated titles only add a subtitle, so a failed translation must never
+  // keep learners on the old version (its items are already outdated). The failure stays visible as a failed job.
   await setCurrentVersion(documentId, versionId);
+  await withJob(documentId, versionId, "translate", () => translateMissingTitles(doc, versionId));
 }

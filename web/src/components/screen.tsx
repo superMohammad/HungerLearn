@@ -62,12 +62,12 @@ function Question({ spec }: { spec: QuestionScreen }) {
   const uiDir = useUiDir();
   const [draft, setDraft] = useState<Draft>({ choice: null, selected: new Set(), order: spec.steps });
   const [result, setResult] = useState<AnswerResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(spec.timeLimitSeconds);
 
   function submit(confidence: "sure" | "unsure", timedOut: boolean): void {
-    setError(null);
+    setFailed(false);
     startTransition(async () => {
       try {
         const answer =
@@ -76,9 +76,13 @@ function Question({ spec }: { spec: QuestionScreen }) {
             : spec.format === "order_steps"
               ? { format: spec.format, order: draft.order }
               : { format: spec.format, choice: timedOut ? -1 : (draft.choice ?? -1) };
-        setResult(await answerAction({ itemId: spec.itemId, answer, confidence }));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        const outcome = await answerAction({ itemId: spec.itemId, answer, confidence });
+        if (outcome.ok) setResult(outcome.result);
+        else setFailed(true);
+      } catch (error) {
+        // The action logs and returns a key for expected failures; this is a transport-level failure.
+        console.error("answer submit failed", { itemId: spec.itemId, error });
+        setFailed(true);
       }
     });
   }
@@ -196,7 +200,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
             </div>
           </div>
         ) : null}
-        {error !== null ? <p className="mt-3 rounded-2xl bg-ember-bg p-3 text-sm text-ember" dir="auto">{error}</p> : null}
+        {failed ? <p role="alert" className="mt-3 rounded-2xl bg-ember-bg p-3 text-sm text-ember">{t.errors.answer}</p> : null}
       </section>
 
       {result !== null ? (

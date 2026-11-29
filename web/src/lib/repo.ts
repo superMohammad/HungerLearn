@@ -19,6 +19,7 @@ import {
   type TrainingPackage,
   type VideoStatus,
 } from "@/lib/types";
+import { parseItemEvent, type ItemEvent, type ItemEventRow } from "@/lib/item-events";
 
 // ---------------------------------------------------------------- documents
 
@@ -35,11 +36,27 @@ export async function getDocument(documentId: string): Promise<HlDocument> {
   return toDocument(rows[0]);
 }
 
+/** Every document, newest first: the upload form derives unique ids from these, and the review queue filters by them. */
+export async function listDocuments(): Promise<HlDocument[]> {
+  const rows = await sql()<DocumentRow[]>`
+    SELECT document_id, title, role, partner_type, language, current_version_id FROM hl_documents ORDER BY created_at DESC`;
+  return rows.map(toDocument);
+}
+
 export async function upsertDocument(doc: Omit<HlDocument, "currentVersionId">): Promise<void> {
   await sql()`
     INSERT INTO hl_documents (document_id, title, role, partner_type, language)
     VALUES (${doc.documentId}, ${doc.title}, ${doc.role}, ${doc.partnerType}, ${doc.language})
     ON CONFLICT (document_id) DO UPDATE SET title = EXCLUDED.title`;
+}
+
+/** Inserts a NEW document; false when the id already exists (two uploads must never merge into one). */
+export async function insertDocument(doc: Omit<HlDocument, "currentVersionId">): Promise<boolean> {
+  const rows = await sql()<{ document_id: string }[]>`
+    INSERT INTO hl_documents (document_id, title, role, partner_type, language)
+    VALUES (${doc.documentId}, ${doc.title}, ${doc.role}, ${doc.partnerType}, ${doc.language})
+    ON CONFLICT (document_id) DO NOTHING RETURNING document_id`;
+  return rows.length > 0;
 }
 
 export async function setCurrentVersion(documentId: string, versionId: string): Promise<void> {
@@ -53,29 +70,29 @@ export async function nextVersionId(documentId: string): Promise<string> {
 
 // ---------------------------------------------------------------- procedures
 
-type ProcedureRow = { id: string; document_id: string; version_id: string; procedure_key: string; ordinal: number; title: string; steps: string[]; stable_ids: string[] };
+type ProcedureRow = { id: string; document_id: string; version_id: string; procedure_key: string; ordinal: number; title: string; title_translation: string | null; steps: string[]; stable_ids: string[] };
 
 function toProcedure(r: ProcedureRow): Procedure {
-  return { id: r.id, documentId: r.document_id, versionId: r.version_id, procedureKey: r.procedure_key, ordinal: r.ordinal, title: r.title, steps: r.steps, stableIds: r.stable_ids };
+  return { id: r.id, documentId: r.document_id, versionId: r.version_id, procedureKey: r.procedure_key, ordinal: r.ordinal, title: r.title, titleTranslation: r.title_translation, steps: r.steps, stableIds: r.stable_ids };
 }
 
 export async function listProcedures(documentId: string, versionId: string): Promise<Procedure[]> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures
     WHERE document_id = ${documentId} AND version_id = ${versionId} ORDER BY ordinal`;
   return rows.map(toProcedure);
 }
 
 export async function getProcedure(procedureId: string): Promise<Procedure> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures WHERE id = ${procedureId}`;
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures WHERE id = ${procedureId}`;
   if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
   return toProcedure(rows[0]);
 }
 
 export async function getProcedureByKey(documentId: string, versionId: string, procedureKey: string): Promise<Procedure> {
   const rows = await sql()<ProcedureRow[]>`
-    SELECT id, document_id, version_id, procedure_key, ordinal, title, steps, stable_ids FROM procedures
+    SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures
     WHERE document_id = ${documentId} AND version_id = ${versionId} AND procedure_key = ${procedureKey}`;
   if (rows.length === 0) throw new Error(`Unknown procedure ${procedureKey} in ${documentId} ${versionId}`);
   return toProcedure(rows[0]);
@@ -83,10 +100,23 @@ export async function getProcedureByKey(documentId: string, versionId: string, p
 
 export async function insertProcedure(p: Omit<Procedure, "id">): Promise<string> {
   const [row] = await sql()<{ id: string }[]>`
-    INSERT INTO procedures (document_id, version_id, procedure_key, ordinal, title, steps, stable_ids)
-    VALUES (${p.documentId}, ${p.versionId}, ${p.procedureKey}, ${p.ordinal}, ${p.title}, ${sql().json(p.steps)}, ${sql().json(p.stableIds)})
+    INSERT INTO procedures (document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids)
+    VALUES (${p.documentId}, ${p.versionId}, ${p.procedureKey}, ${p.ordinal}, ${p.title}, ${p.titleTranslation}, ${sql().json(p.steps)}, ${sql().json(p.stableIds)})
     RETURNING id`;
   return row.id;
+}
+
+/**
+ * Stores translated titles (procedure id → title in the other UI language) in one transaction; every id must exist.
+ * Procedure titles are never edited today; a future title edit must clear title_translation in the same UPDATE.
+ */
+export async function setTitleTranslations(translations: ReadonlyMap<string, string>): Promise<void> {
+  await sql().begin(async (tx) => {
+    for (const [procedureId, title] of translations) {
+      const rows = await tx`UPDATE procedures SET title_translation = ${title} WHERE id = ${procedureId} RETURNING id`;
+      if (rows.length === 0) throw new Error(`Unknown procedure id=${procedureId}`);
+    }
+  });
 }
 
 export async function updateProcedureSteps(procedureId: string, steps: string[]): Promise<void> {
@@ -188,12 +218,12 @@ export async function listPublishedItems(documentId: string, versionId: string, 
   return rows.map(toItem);
 }
 
-export type ItemEvent = { actor: string; action: string; fromStatus: string | null; toStatus: string; versionId: string; note: string; createdAt: Date };
+export type { ItemEvent };
 
 export async function listItemEvents(itemId: string): Promise<ItemEvent[]> {
-  const rows = await sql()<{ actor: string; action: string; from_status: string | null; to_status: string; version_id: string; note: string; created_at: Date }[]>`
-    SELECT actor, action, from_status, to_status, version_id, note, created_at FROM item_events WHERE item_id = ${itemId} ORDER BY created_at`;
-  return rows.map((r) => ({ actor: r.actor, action: r.action, fromStatus: r.from_status, toStatus: r.to_status, versionId: r.version_id, note: r.note, createdAt: r.created_at }));
+  const rows = await sql()<ItemEventRow[]>`
+    SELECT item_id, actor, action, from_status, to_status, version_id, note, created_at FROM item_events WHERE item_id = ${itemId} ORDER BY created_at`;
+  return rows.map(parseItemEvent);
 }
 
 // ---------------------------------------------------------------- videos
@@ -209,19 +239,19 @@ export async function getLessonVideo(itemId: string): Promise<LessonVideo | null
 
 // ---------------------------------------------------------------- learners
 
-type LearnerRow = { learner_id: string; name: string; role: Role; branch: string; language: Language; device: Learner["device"] };
+type LearnerRow = { learner_id: string; name: string; name_ar: string | null; role: Role; branch: string; language: Language; device: Learner["device"] };
 
 function toLearner(r: LearnerRow): Learner {
-  return { learnerId: r.learner_id, name: r.name, role: r.role, branch: r.branch, language: r.language, device: r.device };
+  return { learnerId: r.learner_id, name: r.name, nameAr: r.name_ar, role: r.role, branch: r.branch, language: r.language, device: r.device };
 }
 
 export async function listLearners(): Promise<Learner[]> {
-  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, role, branch, language, device FROM learners ORDER BY learner_id`;
+  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, name_ar, role, branch, language, device FROM learners ORDER BY learner_id`;
   return rows.map(toLearner);
 }
 
 export async function getLearner(learnerId: string): Promise<Learner> {
-  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, role, branch, language, device FROM learners WHERE learner_id = ${learnerId}`;
+  const rows = await sql()<LearnerRow[]>`SELECT learner_id, name, name_ar, role, branch, language, device FROM learners WHERE learner_id = ${learnerId}`;
   if (rows.length === 0) throw new Error(`Unknown learner_id=${learnerId}`);
   return toLearner(rows[0]);
 }

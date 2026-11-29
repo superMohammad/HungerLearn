@@ -7,8 +7,9 @@ import { otherLanguage } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 
 /**
- * Sign-in / sign-up frame: the form at the reading start (logo always top-right), and a deep-brown
- * brand panel beside it with the product promise. The panel hides on small screens.
+ * Sign-in / sign-up frame: the form at the reading start (logo always top-right), and a light
+ * brand panel beside it with the product promise over a photo under a light scrim.
+ * The panel hides on small screens.
  */
 export async function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   const [lang, t] = await Promise.all([getLang(), getDict()]);
@@ -32,28 +33,29 @@ export async function AuthShell({ title, subtitle, children }: { title: string; 
           <div className="mt-8">{children}</div>
         </div>
       </main>
-      <aside className="relative hidden overflow-hidden bg-night p-12 text-on-night lg:flex lg:flex-col lg:justify-between" aria-label={t.auth.panelAria}>
-        <BrandPhoto name="auth" alt={t.auth.photoAlt} className="absolute inset-0 size-full object-cover opacity-35" priority />
-        <div aria-hidden="true" className="absolute -bottom-24 -start-24 size-96 rounded-full bg-sun/15" />
-        <p className="relative text-sm font-semibold tracking-wide text-sun">HungerLearn</p>
+      <aside className="relative hidden overflow-hidden bg-bg p-12 text-ink lg:flex lg:flex-col lg:justify-between" aria-label={t.auth.panelAria}>
+        <BrandPhoto name="auth" alt={t.auth.photoAlt} className="absolute inset-0 size-full object-cover" priority />
+        <div aria-hidden="true" className="absolute inset-0 bg-linear-to-t from-bg via-bg/80 to-bg/60" />
+        <div aria-hidden="true" className="absolute -bottom-24 -start-24 size-96 rounded-full bg-accent/20" />
+        <p className="relative text-sm font-semibold tracking-wide text-brand">HungerLearn</p>
         <div className="relative">
           <p className="max-w-md text-4xl font-bold leading-snug">
             {t.auth.promiseLine1}
             <br />
-            <span className="text-sun">{t.auth.promiseLine2}</span>
+            <span className="text-brand">{t.auth.promiseLine2}</span>
           </p>
-          <ul className="mt-8 grid max-w-md gap-3 text-on-night-soft">
+          <ul className="mt-8 grid max-w-md gap-3 text-ink-soft">
             {t.auth.promisePoints.map((point) => (
               <li key={point} className="flex gap-3"><Dot />{point}</li>
             ))}
           </ul>
         </div>
-        <p className="relative text-xs text-on-night-soft">{t.auth.footer}</p>
+        <p className="relative text-xs text-ink-soft">{t.auth.footer}</p>
       </aside>
     </div>
   );
 }
 
 function Dot() {
-  return <span aria-hidden="true" className="mt-2 size-2 shrink-0 rounded-full bg-sun" />;
+  return <span aria-hidden="true" className="mt-2 size-2 shrink-0 rounded-full bg-accent" />;
 }

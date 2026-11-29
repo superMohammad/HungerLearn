@@ -19,14 +19,18 @@ The W6 plan split this out as W7b ("`confident_wrong` per version and first atte
 - **Live session board:** `sessionBoard` (`web/src/lib/live-sessions.ts`) counts the same way, so the board and the readiness page agree.
 - **Text-to-SQL:** the view description in `readiness.ts` (`VIEW_DOC`, prompt `ask-v3`) says what the number now means.
 
+## Known limit
+
+A procedure carried over unchanged to a new upload gets copies of its items with new ids, so its count starts again at 0 on that upload. That includes learners still in training. Following the copies back to the originals would need a link column (a schema change), so this is accepted for now. The badge itself carries over (`fix/carried-mastery`).
+
 ## Threat model
 
 | Threat | Mitigation | Test |
 |---|---|---|
 | The migration widens what `hl_readonly` can read | `CREATE OR REPLACE VIEW` keeps the existing grant. No GRANT or REVOKE in 010. The view still reads only the tables it read before, so no new columns or rows reach the role. | DB test: `has_table_privilege('hl_readonly', …)` is true for `readiness_v` and false for `attempts`, `learners` and `accounts`. |
-| The migration breaks existing rows or the view | The column list, order and types are unchanged, so `CREATE OR REPLACE` succeeds and every reader keeps working. Additive only: no table changes. | `pnpm db:migrate` twice in a fresh database (test:db). The readiness DB test reads the view. |
+| The migration breaks existing rows or the view | The column list, order and types are unchanged, so `CREATE OR REPLACE` succeeds and every reader keeps working. Additive only: no table changes. | `confident-wrong.test.ts` runs `pnpm db:migrate` twice in a fresh database, then checks that 010's definition is live and that the grant is still there. |
 | The new count hides real risk | A first answer that was sure and wrong still counts, on every item of the current version. Only repeats of the same item and answers on retired uploads stop counting. | DB test: a v1 answer, a retry and a second item each counted, or not, as specified. |
-| The board and the readiness page disagree | Both use the same rule: current version, first answer per item. | DB test: board total equals the view's sum for the same learners. |
+| The board and the readiness page disagree | Both use the same query shape: attempts on the current version, the first one per item. | DB test: board total equals the view's sum for the same learners. |
 
 ## Verification
 

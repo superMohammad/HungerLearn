@@ -20,6 +20,7 @@ const testUrl = withDatabase(adminUrl, dbName);
 const admin = postgres(adminUrl, { max: 1, onnotice: () => undefined });
 let db: postgres.Sql | undefined;
 let appEnvSet = false;
+let items: { v1: string; v2a: string; v2b: string; v2practice: string };
 
 function testDb(): postgres.Sql {
   if (db === undefined) throw new Error("test database not created (see the before hook)");
@@ -31,8 +32,12 @@ before(async () => {
   db = postgres(testUrl, { max: 2, onnotice: () => undefined });
   const migrate = runScript("scripts/migrate.mts", [], { DATABASE_URL: testUrl });
   assert.equal(migrate.status, 0, `pnpm db:migrate failed:\n${migrate.stdout}\n${migrate.stderr}`);
+  // db:migrate re-runs every file, 001 included: the second run must leave 010's view live and the grant in place.
+  const again = runScript("scripts/migrate.mts", [], { DATABASE_URL: testUrl });
+  assert.equal(again.status, 0, `the second pnpm db:migrate failed:\n${again.stdout}\n${again.stderr}`);
   Object.assign(process.env, appEnv(testUrl, "postgresql://unused@127.0.0.1:1/unused", 1));
   appEnvSet = true;
+  items = await documentWithTwoUploads();
 });
 
 /** Always drops the test database, even when setup failed halfway. */
@@ -54,10 +59,10 @@ const MCQ = {
 };
 
 /** Upload v1 (one exam item, now outdated) and the current upload v2 (two exam items), all on one procedure key. */
-async function documentWithTwoUploads(): Promise<{ v1: string; v2a: string; v2b: string }> {
+async function documentWithTwoUploads(): Promise<{ v1: string; v2a: string; v2b: string; v2practice: string }> {
   const t = testDb();
   await t`INSERT INTO hl_documents (document_id, title, role, language, current_version_id) VALUES (${DOC}, 'انتظار الاستلام', 'courier', 'ar', 'v2')`;
-  const item = async (version: string, ordinal: number, status: string): Promise<string> => {
+  const item = async (version: string, ordinal: number, status: string, kind: "practice" | "exam"): Promise<string> => {
     const [proc] = await t<{ id: string }[]>`
       INSERT INTO procedures (document_id, version_id, procedure_key, ordinal, title, steps, stable_ids)
       VALUES (${DOC}, ${version}, ${KEY}, 1, 'تأخر التجهيز', '[]'::jsonb, '["CW-02"]'::jsonb)
@@ -67,10 +72,13 @@ async function documentWithTwoUploads(): Promise<{ v1: string; v2a: string; v2b:
       VALUES (${proc.id}, ${DOC}, ${version}, ${KEY}, 'courier', 'ar', 'ok', '[]', '[]', '[]') RETURNING id`;
     const [row] = await t<{ id: string }[]>`
       INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote, payload, status)
-      VALUES (${pkg.id}, ${DOC}, ${version}, ${KEY}, 'courier', 'exam', ${ordinal}, 'CW-02', 'q', ${t.json(MCQ as never)}, ${status}) RETURNING id`;
+      VALUES (${pkg.id}, ${DOC}, ${version}, ${KEY}, 'courier', ${kind}, ${ordinal}, 'CW-02', 'q', ${t.json(MCQ as never)}, ${status}) RETURNING id`;
     return row.id;
   };
-  return { v1: await item("v1", 1, "outdated"), v2a: await item("v2", 1, "published"), v2b: await item("v2", 2, "published") };
+  return {
+    v1: await item("v1", 1, "outdated", "exam"), v2a: await item("v2", 1, "published", "exam"), v2b: await item("v2", 2, "published", "exam"),
+    v2practice: await item("v2", 3, "published", "practice"),
+  };
 }
 
 async function learner(id: string): Promise<void> {
@@ -90,10 +98,7 @@ async function viewCount(learnerId: string): Promise<number> {
   return row.confident_wrong;
 }
 
-let items: { v1: string; v2a: string; v2b: string };
-
 test("only the current version's first answers count: an old upload and repeated tries do not", async () => {
-  items = await documentWithTwoUploads();
   await learner("HL-cw");
   await answer("HL-cw", items.v1, "v1", "sure", false, 600); // an older upload: not counted
   await answer("HL-cw", items.v2a, "v2", "sure", false, 300); // first answer, sure and wrong: counted once
@@ -102,6 +107,8 @@ test("only the current version's first answers count: an old upload and repeated
   await answer("HL-cw", items.v2b, "v2", "unsure", false, 90); // first answer unsure: not counted
   await answer("HL-cw", items.v2b, "v2", "sure", false, 80);
   assert.equal(await viewCount("HL-cw"), 1);
+  await answer("HL-cw", items.v2practice, "v2", "sure", false, 70); // practice answers count too, as before
+  assert.equal(await viewCount("HL-cw"), 2);
 });
 
 test("a learner whose first answers were right, or who has not answered, counts 0", async () => {
@@ -119,8 +126,13 @@ test("the live session board counts like readiness_v", async () => {
   const board = await sessionBoard(session);
   const [sum] = await testDb()<{ n: number }[]>`
     SELECT SUM(confident_wrong)::int AS n FROM readiness_v WHERE learner_id IN ('HL-cw', 'HL-ok', 'HL-none') AND procedure_key = ${KEY}`;
-  assert.equal(board.totals.confidentWrong, 1);
+  assert.equal(board.totals.confidentWrong, 2);
   assert.equal(board.totals.confidentWrong, sum.n);
+});
+
+test("after migrating twice, 010's definition is the live view", async () => {
+  const [row] = await testDb()<{ def: string }[]>`SELECT pg_get_viewdef('readiness_v') AS def`;
+  assert.match(row.def, /DISTINCT ON/);
 });
 
 test("hl_readonly still reads readiness_v only", async () => {

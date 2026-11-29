@@ -25,7 +25,7 @@ Numbered from 007 because 004 is on `feat/api-provider-media`, and 005/006 are o
 | `training_sessions` | `id`, `title`, `document_id`, `procedure_keys TEXT[]`, `join_code` (6 chars, unique while open), `created_by` (admin actor), `status` (`open`, `closed`), `opened_at`, `closed_at`, `readiness_snapshot JSONB` | `join_code` is random and case-insensitive, without ambiguous characters. |
 | `session_members` | `session_id`, `learner_id`, `joined_at` | PK `(session_id, learner_id)` |
 | `share_links` | `token_hash` (SHA-256, PK), `item_id` (lesson only), `created_by`, `expires_at` (max 30 days), `revoked_at`, `view_count` | Only the hash is stored, like `sessions`. |
-| `kb_posts` | `id`, `document_id`, `procedure_key`, `stable_id` (optional clause), `author` (learner id or admin actor), `audience_role`, `audience_branch` (nullable = whole role), `kind` (`question`, `tip`, `answer`), `parent_id`, `body` (≤ 1,000 chars), `status` (`pending`, `visible`, `hidden`), `promoted` (bool), timestamps | |
+| `kb_posts` | `id`, `document_id`, `procedure_key`, `author` (learner id or admin actor), `author_kind`, `audience_role`, `audience_branch` (nullable = whole role), `kind` (`question`, `tip`, `answer`), `parent_id`, `body` (≤ 1,000 chars), `status` (`pending`, `visible`, `hidden`), `promoted` (bool), timestamps | |
 
 No grants change for `hl_readonly`. `readiness_v` is not touched (W7b, the `confident_wrong` fix, is a separate PR).
 
@@ -48,7 +48,12 @@ No grants change for `hl_readonly`. `readiness_v` is not touched (W7b, the `conf
 **3. Team knowledge base (PR 3)**
 - On a procedure's learner page, a learner can ask a question or post a tip.
 - Posts start as `pending`. An admin approves (`visible`) or hides them. Learners see only `visible` posts in their own role (and branch when set).
-- An admin answers, and can mark an answer **promoted**. Promoted answers appear on the document page as "feedback for the next version", next to the cited clause.
+- An admin answers, and can mark an answer **promoted**. Promoted answers appear on the document page as "feedback for the next version", under their procedure's title.
+- As built:
+  - Learners pick "question" or "tip" and can limit a post to their branch. Learners never see who wrote a post; the admin page shows the author.
+  - An admin's answer is visible at once to the question's audience. Hiding a question hides its answers.
+  - A learner can have at most 5 posts waiting for review (checked under a per-learner lock), so one account cannot flood the queue.
+  - `stable_id` (a clause on the post) is left out: learners ask about a procedure, not a clause, and the column can be added later without a backfill.
 
 ### Threat model
 

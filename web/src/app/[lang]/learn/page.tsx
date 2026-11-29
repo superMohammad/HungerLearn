@@ -51,9 +51,9 @@ async function LearnerHome() {
         {progress.map((p) => (
           <li key={`${p.documentId}/${p.procedureKey}`}>
             <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="flex min-h-16 items-center justify-between gap-4 rounded-3xl border border-line bg-surface p-5 hover:border-brand">
-              <span dir="auto">
-                <span className="block text-lg font-bold">{p.title}</span>
-                <span className="text-sm text-ink-soft">{p.documentTitle}</span>
+              <span>
+                <span className="block text-lg font-bold" dir="auto">{p.title}</span>
+                <span className="text-sm text-ink-soft" dir="auto">{p.documentTitle}</span>
               </span>
               <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>
                 {p.state === "mastered" ? <CheckIcon /> : p.state === "needs_refresh" ? <WarnIcon /> : null}

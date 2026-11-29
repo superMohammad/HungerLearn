@@ -382,6 +382,22 @@ export const en: Dict = {
       rejectPlaceholder: "Reason for rejecting (sent to the generator)",
       reject: "Reject and regenerate the package",
       audit: "Audit log",
+      noStatus: "No previous status",
+      action: {
+        generated: "Generated",
+        carried_over: "Carried over",
+        superseded: "Superseded",
+        approve: "Approved item",
+        approve_package: "Approved package",
+        reject: "Rejected package",
+        edit: "Edited text",
+        retire: "Retired",
+        publish: "Published",
+      },
+      actor: {
+        "ai:generator": "Training generator (AI)",
+        "ai:pipeline": "Processing pipeline (AI)",
+      },
       flag: {
         quote_not_found: "Quote not found in the clause",
         judge_unsupported: "Automatic checker: not supported by the clause",

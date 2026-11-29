@@ -388,6 +388,22 @@ export const ar = {
       rejectPlaceholder: "سبب الرفض (يُرسل إلى نموذج التوليد)",
       reject: "رفض الحقيبة وإعادة توليدها",
       audit: "سجل التدقيق",
+      noStatus: "بلا حالة سابقة",
+      action: {
+        generated: "توليد آلي",
+        carried_over: "ترحيل دون تغيير",
+        superseded: "استُبدل برفع أحدث",
+        approve: "اعتماد عنصر",
+        approve_package: "اعتماد الحقيبة",
+        reject: "رفض الحقيبة",
+        edit: "تعديل النص",
+        retire: "إيقاف النشر",
+        publish: "نشر للمتدربين",
+      },
+      actor: {
+        "ai:generator": "مولّد التدريب الآلي",
+        "ai:pipeline": "المعالجة الآلية",
+      },
       flag: {
         quote_not_found: "الاقتباس غير موجود في البند",
         judge_unsupported: "المدقّق الآلي: غير مدعوم بالبند",

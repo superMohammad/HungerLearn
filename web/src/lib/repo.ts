@@ -19,6 +19,7 @@ import {
   type TrainingPackage,
   type VideoStatus,
 } from "@/lib/types";
+import { parseItemEvent, type ItemEvent, type ItemEventRow } from "@/lib/item-events";
 
 // ---------------------------------------------------------------- documents
 
@@ -188,12 +189,12 @@ export async function listPublishedItems(documentId: string, versionId: string, 
   return rows.map(toItem);
 }
 
-export type ItemEvent = { actor: string; action: string; fromStatus: string | null; toStatus: string; versionId: string; note: string; createdAt: Date };
+export type { ItemEvent };
 
 export async function listItemEvents(itemId: string): Promise<ItemEvent[]> {
-  const rows = await sql()<{ actor: string; action: string; from_status: string | null; to_status: string; version_id: string; note: string; created_at: Date }[]>`
-    SELECT actor, action, from_status, to_status, version_id, note, created_at FROM item_events WHERE item_id = ${itemId} ORDER BY created_at`;
-  return rows.map((r) => ({ actor: r.actor, action: r.action, fromStatus: r.from_status, toStatus: r.to_status, versionId: r.version_id, note: r.note, createdAt: r.created_at }));
+  const rows = await sql()<ItemEventRow[]>`
+    SELECT item_id, actor, action, from_status, to_status, version_id, note, created_at FROM item_events WHERE item_id = ${itemId} ORDER BY created_at`;
+  return rows.map(parseItemEvent);
 }
 
 // ---------------------------------------------------------------- videos

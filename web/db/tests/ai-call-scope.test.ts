@@ -28,6 +28,9 @@ const adminUrl = testAdminUrl();
 const dbName = `hl_test_${randomBytes(6).toString("hex")}`;
 const testUrl = withDatabase(adminUrl, dbName);
 const readonlyUrl = withCredentials(testUrl, "hl_readonly", "hl_readonly");
+const RETRY_QUESTION = "ما نسبة الإتقان لكل فرع؟";
+const RETRY_FIXED_SQL = `WITH per_branch AS (SELECT branch, count(*) FILTER (WHERE state = 'mastered') AS done, count(*) AS total FROM readiness_v GROUP BY branch)
+SELECT branch, round(100.0 * done / total) AS pct FROM per_branch ORDER BY pct`;
 
 const admin = postgres(adminUrl, { max: 1, onnotice: () => undefined });
 let db: postgres.Sql | undefined;
@@ -74,6 +77,12 @@ function fakeAnswer(system: string, user: string): unknown {
     return { procedures: [{ procedure_id: "P1", title: "تأخر تجهيز الطلب", steps: ["انتظر عشر دقائق ثم بلّغ"] }] };
   }
   if (system.includes("strict fact checker")) return { supported: true, reason: "مدعوم بالنص" };
+  if (system.includes("PostgreSQL SELECT") && user.includes(RETRY_QUESTION)) {
+    // First a query the database refuses, then (with the error handed back) a CTE that aggregates twice.
+    return user.includes("Your previous query failed")
+      ? { sql: RETRY_FIXED_SQL, answer_intro: "النسبة لكل فرع:" }
+      : { sql: "SELECT avg(count(*)) FROM readiness_v", answer_intro: "النتيجة:" };
+  }
   if (system.includes("PostgreSQL SELECT")) return { sql: "SELECT name, branch FROM readiness_v LIMIT 5", answer_intro: "النتيجة:" };
   return { ok: true };
 }
@@ -299,6 +308,15 @@ test("readiness text-to-SQL is about learners, so its call has no document or ve
   const row = await lastCall("readiness.text_to_sql");
   assert.equal(row.document_id, null);
   assert.equal(row.version_id, null);
+});
+
+test("text-to-SQL retries once with the database's error, and a CTE over readiness_v runs as hl_readonly", async () => {
+  const since = await lastId();
+  const result = await askReadiness(RETRY_QUESTION);
+  assert.equal(result.sql, RETRY_FIXED_SQL);
+  assert.deepEqual(result.columns, ["branch", "pct"]);
+  const calls = await callsSince(since);
+  assert.deepEqual(calls.map((c) => c.purpose), ["readiness.text_to_sql", "readiness.text_to_sql"], "one retry, not more");
 });
 
 test("a call scoped to an unknown document is rejected by the foreign key, not logged", async () => {

@@ -7,7 +7,7 @@ import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
-import { checkReadonlySql } from "./sql-guard";
+import { askRetryPrompt, checkReadonlySql, visibleColumns } from "./sql-guard";
 import { feedbackHasQuote, joinOptionTexts, joinOrderedSteps, normalizeText, stripClauseIds, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
@@ -438,6 +438,28 @@ test("checkReadonlySql allows one SELECT on readiness_v only", () => {
   assert.throws(() => checkReadonlySql("SELECT * FROM learners"));
   assert.throws(() => checkReadonlySql("SELECT 1 FROM readiness_v; DROP TABLE mastery"));
   assert.throws(() => checkReadonlySql("SELECT pg_sleep(10) FROM readiness_v"));
+});
+
+test("checkReadonlySql allows CTEs over readiness_v, and still refuses any other table inside or outside them", () => {
+  const cte = `WITH per_branch AS (SELECT branch, count(*) FILTER (WHERE state = 'mastered') AS done, count(*) AS total FROM readiness_v GROUP BY branch)
+SELECT branch, round(100.0 * done / total) AS pct FROM per_branch ORDER BY pct`;
+  assert.equal(checkReadonlySql(cte), cte);
+  const two = "WITH a AS (SELECT * FROM readiness_v), b (n) AS (SELECT count(*) FROM a) SELECT n FROM b JOIN a ON true";
+  assert.equal(checkReadonlySql(two), two);
+  assert.throws(() => checkReadonlySql("WITH x AS (SELECT * FROM learners) SELECT * FROM x"), /learners/);
+  assert.throws(() => checkReadonlySql("WITH x AS (SELECT * FROM readiness_v) SELECT * FROM x JOIN accounts ON true"), /accounts/);
+  assert.throws(() => checkReadonlySql("WITH x AS (DELETE FROM mastery RETURNING *) SELECT * FROM x"));
+  assert.throws(() => checkReadonlySql("SELECT * FROM x"), /x/, "a name that no WITH defines is still a foreign table");
+});
+
+test("visibleColumns hides uuid-shaped columns; askRetryPrompt hands the failed SQL and the error back", () => {
+  const rows = [["Fahad", "3f2504e0-4f89-41d3-9a0c-0305e82c3301", "riyadh"], ["Noura", "—", "jeddah"]];
+  assert.deepEqual(visibleColumns(["name", "id", "branch"], rows), [0, 2]);
+  assert.deepEqual(visibleColumns(["name"], [["Fahad"]]), [0]);
+  const prompt = askRetryPrompt("من لم يتقن؟", "SELECT x FROM readiness_v", "column \"x\" does not exist");
+  assert.match(prompt, /من لم يتقن؟/);
+  assert.match(prompt, /SELECT x FROM readiness_v/);
+  assert.match(prompt, /column "x" does not exist/);
 });
 
 test("reasonLabel translates docproc change reasons in each UI language", () => {

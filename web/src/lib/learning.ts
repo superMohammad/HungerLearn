@@ -51,6 +51,8 @@ export type LearnScreen =
  * For a learner in needs_refresh, "auto" starts with "What changed" until their first answer on the
  * current version (B7): every in-app path to the new exam goes through it. Only once the upload that
  * started the refresh is current: during the update (revised training not yet published) the old flow stays.
+ * A learner whose badge was earned on an earlier upload and never re-flagged (the procedure carried over
+ * unchanged or moved) sees "passed", not the carried copy of the same training.
  * With nothing to show, "changes" behaves like "auto".
  */
 export type ScreenMode = "auto" | "lesson" | "questions" | "changes";
@@ -100,6 +102,11 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     return { kind: "screen", spec: changes, title: procedure.title, changesAvailable };
   }
   if (mode === "changes") mode = "auto";
+  // A badge earned on an earlier upload stands for a procedure carried over unchanged (#39, B8 follow-up):
+  // carried items get new ids, so the learner has no answers here yet, and a change would have set needs_refresh.
+  if (stored !== null && stored.state === "mastered" && attempts.length === 0 && mode !== "lesson") {
+    return { kind: "mastered", title: procedure.title };
+  }
   const video = lesson === undefined ? null : await getLessonVideo(lesson.id);
   const portrait = doc.role === "courier";
   const ready: LayoutVideo | null = video !== null && video.status === "ready" ? { url: `/api/media/${video.itemId}`, orientation: portrait ? "portrait" : "landscape" } : null;

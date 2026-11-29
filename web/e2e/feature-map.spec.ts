@@ -263,6 +263,22 @@ test.describe("F06 readiness page", () => {
       const response = await page.goto("/admin/readiness");
       expect(response?.status()).toBe(200);
       await expect(page.locator("main")).toBeVisible();
+      // "Needs training" shows at most 20 rows; "Show all (N)" opens the rest with the same filters (?all=1).
+      const r = DICTIONARIES[lang].admin.readiness;
+      const card = page.locator("section").filter({ has: page.getByRole("heading", { name: r.needsTraining }) });
+      const total = Number((await card.getByRole("heading").innerText()).match(/\((\d+)\)/)?.[1]);
+      expect(Number.isInteger(total)).toBe(true);
+      await expect(card.locator("tbody tr")).toHaveCount(Math.min(total, 20));
+      const showAll = card.getByRole("link", { name: r.showAll(total) });
+      if (total > 20) {
+        await showAll.click();
+        await expect(page).toHaveURL(/[?&]all=1/);
+        await expect(card.locator("tbody tr")).toHaveCount(total);
+      } else {
+        await expect(showAll).toHaveCount(0);
+      }
+      const dirOut = process.env.VERIFY_DIR;
+      if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F06-readiness-${lang}.png`), fullPage: true });
     });
   }
 });

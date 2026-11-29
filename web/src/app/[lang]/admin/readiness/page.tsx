@@ -6,24 +6,13 @@ import { ensureAdmin } from "@/components/guard";
 import { Card, CheckIcon, Meter, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { examScores, scoreKey } from "@/lib/exam-results";
 import { readinessRows, summarize, type ReadinessFilter } from "@/lib/readiness";
+import { needsTrainingShown, showAllHref } from "@/lib/needs-training";
 import { listLearners } from "@/lib/repo";
 import { branchName } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
 import { ROLES, type Role } from "@/lib/types";
 
 const field = "min-h-11 rounded-xl border border-line bg-bg px-3";
-/** Rows of "Needs training" shown before "Show all (N)": the full list can run to hundreds. */
-const NEEDS_TRAINING_SHOWN = 20;
-
-/** The same filters with ?all=1, so "Show all" keeps the role, branch and learner chosen. */
-function showAllHref(filter: ReadinessFilter): string {
-  const query = new URLSearchParams();
-  if (filter.role !== null) query.set("role", filter.role);
-  if (filter.branch !== null) query.set("branch", filter.branch);
-  if (filter.learnerId !== null) query.set("learner", filter.learnerId);
-  query.set("all", "1");
-  return `/admin/readiness?${query.toString()}`;
-}
 
 function parseFilter(params: Record<string, string | string[] | undefined>): ReadinessFilter {
   const one = (k: string): string | null => (typeof params[k] === "string" && params[k] !== "" ? (params[k] as string) : null);
@@ -48,7 +37,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
   const r = t.admin.readiness;
   const { procedures, branches } = summarize(rows);
   const retrain = rows.filter((r) => r.state !== "mastered");
-  const retrainShown = showAll ? retrain : retrain.slice(0, NEEDS_TRAINING_SHOWN);
+  const retrainShown = needsTrainingShown(retrain, showAll);
   const mastered = rows.filter((r) => r.state === "mastered").length;
   const branchNames = [...new Set(learners.map((l) => l.branch))].sort();
 

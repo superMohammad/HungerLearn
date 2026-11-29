@@ -4,6 +4,7 @@ import { badgesFor, composeQuestion, composeScreen, examRounds, roundJustEnded, 
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
+import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
 import { checkReadonlySql } from "./sql-guard";
@@ -552,6 +553,11 @@ test("stripClauseIds removes clause ids such as (C1) or (C2، C3) from learner-f
   assert.equal(stripClauseIds("انتظر عشر دقائق (C2، C3) ثم اتصل"), "انتظر عشر دقائق ثم اتصل");
   assert.equal(stripClauseIds("Call (C12, C4) the store"), "Call the store");
   assert.equal(stripClauseIds("Keep (Cold) items apart"), "Keep (Cold) items apart", "only clause ids, not words");
+  for (const ref of ["[C2]", "(C1-C3)", "(C1 و C2)", "(البند C4)", "(clause C5)", "( C6 )"]) {
+    assert.equal(stripClauseIds(`بلّغ الدعم ${ref} فوراً`), "بلّغ الدعم فوراً", ref);
+  }
+  const plain = "Ratio : 3 , then\nwait.";
+  assert.equal(stripClauseIds(plain), plain, "text without a clause id is returned unchanged");
 });
 
 test("feedbackHasQuote: the quote block is hidden when the feedback already contains the quote", () => {
@@ -567,4 +573,13 @@ test("roundJustEnded: true only for the answer that completes an exam round, pas
   assert.equal(roundJustEnded(exam, [at("e1", false, 1), at("e2", false, 2)]), true, "failed round");
   assert.equal(roundJustEnded(exam, [at("e1", true, 1), at("e2", true, 2)]), true, "passed round");
   assert.equal(roundJustEnded(exam, [at("e1", false, 1), at("e2", false, 2), at("p1", true, 3)]), false, "retake practice");
+});
+
+test("needsTrainingShown: 20 rows until Show all; showAllHref keeps the chosen filters", () => {
+  const rows = Array.from({ length: 25 }, (_, i) => i);
+  assert.equal(needsTrainingShown(rows, false).length, NEEDS_TRAINING_SHOWN);
+  assert.equal(needsTrainingShown(rows, true).length, 25);
+  assert.equal(needsTrainingShown(rows.slice(0, 3), false).length, 3);
+  assert.equal(showAllHref({ role: "courier", branch: "riyadh", learnerId: null }), "/admin/readiness?role=courier&branch=riyadh&all=1");
+  assert.equal(showAllHref({ role: null, branch: null, learnerId: "HL-1" }), "/admin/readiness?learner=HL-1&all=1");
 });

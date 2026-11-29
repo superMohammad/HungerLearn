@@ -70,7 +70,11 @@ function Question({ spec }: { spec: QuestionScreen }) {
   const [started, setStarted] = useState(spec.timeLimitSeconds === null);
   const [timedOut, setTimedOut] = useState(false);
 
-  function submit(confidence: "sure" | "unsure", outOfTime: boolean): void {
+  // Once the clock reaches 0 every submit is a timed-out answer, also a retry after a failed send.
+  const expired = secondsLeft === 0;
+
+  function submit(confidence: "sure" | "unsure", outOfTimeNow: boolean): void {
+    const outOfTime = outOfTimeNow || expired;
     setFailed(false);
     setTimedOut(outOfTime);
     startTransition(async () => {
@@ -102,10 +106,11 @@ function Question({ spec }: { spec: QuestionScreen }) {
     return () => window.clearTimeout(t);
   });
 
-  const ready =
-    spec.format === "checklist" ? draft.selected.size > 0
+  // After time ran out a failed send can be retried as the timed-out answer, with no choice needed.
+  const ready = expired ||
+    (spec.format === "checklist" ? draft.selected.size > 0
     : spec.format === "order_steps" ? true
-    : draft.choice !== null;
+    : draft.choice !== null);
 
   function move(i: number, delta: -1 | 1): void {
     const j = i + delta;
@@ -141,7 +146,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
           </section>
         ) : spec.scene !== null ? <p className="mb-4 rounded-2xl bg-surface-2 p-4 text-lg">{spec.scene}</p> : null}
         {started ? (
-        <fieldset disabled={result !== null || pending}>
+        <fieldset disabled={result !== null || pending || expired}>
           <legend className="mb-3 text-lg font-bold">{spec.prompt}</legend>
 
           {spec.format === "mcq" || spec.format === "timed_decision" || spec.format === "spot_the_mistake" ? (

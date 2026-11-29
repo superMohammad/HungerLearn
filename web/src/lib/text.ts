@@ -109,11 +109,16 @@ export function joinOptionTexts(texts: readonly string[]): string {
   return texts.join(separator);
 }
 
-const CLAUSE_IDS = /\s*\(\s*C\d+(?:\s*[,،]\s*C\d+)*\s*\)/g;
+/**
+ * A bracketed clause reference the generator copies from its input ("C1", "C2", … in generation.ts clauseRefs):
+ * "(C1)", "[C2]", "(C1, C2)", "(C2، C3)", "(C1-C3)", "(C1 و C2)", "(البند C4)", "(clause C5)", with the space before it.
+ * Generation should not write them at all (plan step 1.10); this keeps the learner's screen clean meanwhile.
+ */
+const CLAUSE_IDS = /\s*[(\[]\s*(?:(?:البند|بند|clause)\s*)?C\d+(?:\s*(?:[,،\-–]|و|and)\s*C\d+)*\s*[)\]]/giu;
 
-/** Learner-facing text without clause ids such as "(C1)" or "(C2، C3)"; learners never see document ids. */
+/** Learner-facing text without clause references such as "(C1)"; text without one comes back unchanged. */
 export function stripClauseIds(text: string): string {
-  return text.replace(CLAUSE_IDS, "").replace(/\s+([.,،؛;:!?؟])/g, "$1").trim();
+  return text.replace(CLAUSE_IDS, "");
 }
 
 /** The feedback already quotes the source, so the separate quote block would repeat it. */

@@ -18,7 +18,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
   await connection();
   const learnerId = await ensureLearner();
   const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), findDocument(documentId), getDict(), getLang()]);
-  // A bad or foreign URL is a 404, not an error page: unknown document, other role, or no such procedure now.
+  // A bad or foreign URL shows the not-found page, not an error: unknown document, other role, or no such procedure now.
   if (doc === null || doc.role !== learner.role || doc.currentVersionId === null) notFound();
   if (await findProcedureByKey(documentId, doc.currentVersionId, proc) === null) notFound();
   const mode = query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.retake === "1" ? "retake" : query.start === "1" ? "questions" : "auto";

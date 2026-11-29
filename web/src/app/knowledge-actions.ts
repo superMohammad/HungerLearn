@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { answerQuestion, approvePost, createLearnerPost, hidePost, promoteAnswer } from "@/lib/knowledge";
+import { answerQuestion, approvePost, createLearnerPost, hidePost, promoteAnswer, withdrawPromotion } from "@/lib/knowledge";
 import { getLearner } from "@/lib/repo";
 import { requireAdmin, requireLearner } from "@/lib/session";
 
@@ -62,6 +62,13 @@ export async function hidePostAction(id: string): Promise<void> {
 export async function promoteAnswerAction(id: string): Promise<void> {
   await requireAdmin();
   await promoteAnswer(postId(id));
+  revalidatePath("/admin/knowledge");
+}
+
+/** Admin: takes back a promotion made by mistake. */
+export async function withdrawPromotionAction(id: string): Promise<void> {
+  await requireAdmin();
+  await withdrawPromotion(postId(id));
   revalidatePath("/admin/knowledge");
 }
 

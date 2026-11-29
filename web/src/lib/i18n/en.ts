@@ -620,6 +620,8 @@ export const en: Dict = {
       promote: "Use for the next version",
       promoting: "Saving…",
       promoted: "Feedback for the next version",
+      withdraw: "Undo",
+      hideAnswer: "Hide answer",
     },
     feedback: {
       title: "Feedback for the next version",

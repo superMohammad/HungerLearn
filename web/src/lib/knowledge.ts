@@ -13,12 +13,16 @@ import type { Learner, Role } from "@/lib/types";
 export type LearnerPostKind = "question" | "tip";
 /** At most this many pending posts per learner, so one account cannot flood the review queue. */
 export const MAX_PENDING_PER_LEARNER = 5;
+/** First key of the two-key advisory lock that serialises one learner's posts (its own namespace, so no other lock collides). */
+const KB_LOCK_NAMESPACE = 9001;
+/** The admin page shows every pending post but only the newest visible ones. */
+const ADMIN_VISIBLE_LIMIT = 100;
 
 export type CreatePostOutcome = { ok: true } | { ok: false; key: "procedure" | "tooManyPending" };
 
 /**
  * A learner's question or tip on one procedure of their role, pending review. Refused ("procedure") when the
- * document is for another role or the procedure is not in its current version; refused ("tooManyPending") when
+ * document is for another role or the procedure has no published training on its current version; refused ("tooManyPending") when
  * the learner already has MAX_PENDING_PER_LEARNER posts waiting.
  */
 export async function createLearnerPost(input: { learner: Learner; documentId: string; procedureKey: string; kind: LearnerPostKind; body: string; branchOnly: boolean }): Promise<CreatePostOutcome> {
@@ -26,10 +30,12 @@ export async function createLearnerPost(input: { learner: Learner; documentId: s
   return sql().begin(async (tx) => {
     const procedures = await tx<{ n: number }[]>`
       SELECT COUNT(*)::int AS n FROM hl_documents d JOIN procedures p ON p.document_id = d.document_id AND p.version_id = d.current_version_id
-      WHERE d.document_id = ${input.documentId} AND d.role = ${learner.role} AND p.procedure_key = ${input.procedureKey}`;
+      WHERE d.document_id = ${input.documentId} AND d.role = ${learner.role} AND p.procedure_key = ${input.procedureKey}
+        AND EXISTS (SELECT 1 FROM training_items i WHERE i.document_id = p.document_id AND i.version_id = p.version_id
+                      AND i.procedure_key = p.procedure_key AND i.status = 'published')`;
     if (procedures[0].n === 0) return { ok: false, key: "procedure" } as const;
     // Serialise one learner's posts so two quick submits cannot both pass the pending limit.
-    await tx`SELECT pg_advisory_xact_lock(hashtext(${`kb:${learner.learnerId}`}))`;
+    await tx`SELECT pg_advisory_xact_lock(${KB_LOCK_NAMESPACE}, hashtext(${learner.learnerId}))`;
     const pending = await tx<{ n: number }[]>`
       SELECT COUNT(*)::int AS n FROM kb_posts WHERE author_kind = 'learner' AND author = ${learner.learnerId} AND status = 'pending'`;
     if (pending[0].n >= MAX_PENDING_PER_LEARNER) return { ok: false, key: "tooManyPending" } as const;
@@ -96,19 +102,36 @@ export type AdminPost = {
   answers: KbAnswer[];
 };
 
-/** Every pending or visible question and tip, pending first, with author, audience and answers (admin page). */
+type AdminRow = ThreadRow & { status: "pending" | "visible"; author_name: string; audience_role: Role; document_id: string; doc_title: string; procedure_key: string; procedure_title: string | null };
+
+/** Every pending question and tip, then the newest visible ones, with author, audience and answers (admin page). */
 export async function adminKnowledge(): Promise<AdminPost[]> {
-  const [posts, answers] = await Promise.all([
-    sql()<(ThreadRow & { status: "pending" | "visible"; author_name: string; audience_role: Role; document_id: string; doc_title: string; procedure_key: string; procedure_title: string | null })[]>`
-      SELECT k.id, k.kind, k.body, k.status, k.audience_role, k.audience_branch, k.document_id, d.title AS doc_title, k.procedure_key, k.created_at,
-             COALESCE(l.name, k.author) AS author_name, p.title AS procedure_title
-      FROM kb_posts k JOIN hl_documents d ON d.document_id = k.document_id
-      LEFT JOIN learners l ON k.author_kind = 'learner' AND l.learner_id = k.author
-      LEFT JOIN procedures p ON p.document_id = k.document_id AND p.version_id = d.current_version_id AND p.procedure_key = k.procedure_key
-      WHERE k.kind IN ('question', 'tip') AND k.status IN ('pending', 'visible')
-      ORDER BY (k.status = 'pending') DESC, k.created_at DESC`,
-    sql()<AnswerRow[]>`SELECT id, parent_id, body, promoted, created_at FROM kb_posts WHERE kind = 'answer' AND status = 'visible' ORDER BY created_at`,
-  ]);
+  const posts = await sql()<AdminRow[]>`
+    SELECT * FROM (
+      (SELECT k.id, k.kind, k.body, k.status, k.audience_role, k.audience_branch, k.document_id, d.title AS doc_title, k.procedure_key, k.created_at,
+              COALESCE(l.name, k.author) AS author_name, p.title AS procedure_title
+       FROM kb_posts k JOIN hl_documents d ON d.document_id = k.document_id
+       LEFT JOIN learners l ON k.author_kind = 'learner' AND l.learner_id = k.author
+       LEFT JOIN procedures p ON p.document_id = k.document_id AND p.version_id = d.current_version_id AND p.procedure_key = k.procedure_key
+       WHERE k.kind IN ('question', 'tip') AND k.status = 'pending')
+      UNION ALL
+      (SELECT k.id, k.kind, k.body, k.status, k.audience_role, k.audience_branch, k.document_id, d.title AS doc_title, k.procedure_key, k.created_at,
+              COALESCE(l.name, k.author) AS author_name, p.title AS procedure_title
+       FROM kb_posts k JOIN hl_documents d ON d.document_id = k.document_id
+       LEFT JOIN learners l ON k.author_kind = 'learner' AND l.learner_id = k.author
+       LEFT JOIN procedures p ON p.document_id = k.document_id AND p.version_id = d.current_version_id AND p.procedure_key = k.procedure_key
+       WHERE k.kind IN ('question', 'tip') AND k.status = 'visible'
+       ORDER BY k.created_at DESC LIMIT ${ADMIN_VISIBLE_LIMIT})
+    ) AS posts
+    ORDER BY (status = 'pending') DESC, created_at DESC`;
+  const ids = posts.map((p) => p.id);
+  const answers = ids.length === 0 ? [] : await sql()<AnswerRow[]>`
+    SELECT id, parent_id, body, promoted, created_at FROM kb_posts
+    WHERE kind = 'answer' AND status = 'visible' AND parent_id = ANY(${ids}::uuid[]) ORDER BY created_at`;
+  const byParent = new Map<string, KbAnswer[]>();
+  for (const a of answers) {
+    byParent.set(a.parent_id, [...(byParent.get(a.parent_id) ?? []), { id: a.id, body: a.body, promoted: a.promoted, createdAt: a.created_at }]);
+  }
   return posts.map((p) => ({
     id: p.id,
     kind: p.kind,
@@ -122,7 +145,7 @@ export async function adminKnowledge(): Promise<AdminPost[]> {
     procedureKey: p.procedure_key,
     procedureTitle: p.procedure_title,
     createdAt: p.created_at,
-    answers: answers.filter((a) => a.parent_id === p.id).map((a) => ({ id: a.id, body: a.body, promoted: a.promoted, createdAt: a.created_at })),
+    answers: byParent.get(p.id) ?? [],
   }));
 }
 
@@ -154,6 +177,12 @@ export async function promoteAnswer(answerId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Takes a promotion back (a mistaken click); false when the answer was not promoted. */
+export async function withdrawPromotion(answerId: string): Promise<boolean> {
+  const rows = await sql()`UPDATE kb_posts SET promoted = false, updated_at = now() WHERE id = ${answerId} AND kind = 'answer' AND promoted RETURNING id`;
+  return rows.length > 0;
+}
+
 export type PromotedFeedback = { answerId: string; procedureKey: string; question: string; answer: string; promotedAt: Date };
 
 /** Promoted answers on a document, with their question, newest first (shown on the admin document page). */
@@ -161,7 +190,7 @@ export async function promotedFeedback(documentId: string): Promise<PromotedFeed
   const rows = await sql()<{ id: string; procedure_key: string; question: string; answer: string; updated_at: Date }[]>`
     SELECT a.id, a.procedure_key, q.body AS question, a.body AS answer, a.updated_at
     FROM kb_posts a JOIN kb_posts q ON q.id = a.parent_id
-    WHERE a.document_id = ${documentId} AND a.kind = 'answer' AND a.promoted AND a.status = 'visible'
+    WHERE a.document_id = ${documentId} AND a.kind = 'answer' AND a.promoted AND a.status = 'visible' AND q.status = 'visible'
     ORDER BY a.updated_at DESC`;
   return rows.map((r) => ({ answerId: r.id, procedureKey: r.procedure_key, question: r.question, answer: r.answer, promotedAt: r.updated_at }));
 }

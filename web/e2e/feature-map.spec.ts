@@ -657,6 +657,8 @@ test.describe("F11 team knowledge base: ask, review, answer, promote", () => {
       await expect(section.getByText(question)).toBeVisible();
       await expect(section.getByText(answer)).toBeVisible();
       await expect(section.locator("b")).toHaveCount(0);
+      // Learners never see who wrote a post (the admin page does).
+      await expect(section.getByText("Verify courier")).toHaveCount(0);
       await expect(section.getByText(k.pendingTitle)).toHaveCount(0);
       await section.screenshot({ path: test.info().outputPath(`learner-knowledge-${lang}.png`) });
     });

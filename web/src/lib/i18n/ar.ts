@@ -626,6 +626,8 @@ export const ar = {
       promote: "اعتمدها للإصدار القادم",
       promoting: "جارٍ الحفظ…",
       promoted: "ملاحظة للإصدار القادم",
+      withdraw: "تراجع",
+      hideAnswer: "أخفِ الإجابة",
     },
     feedback: {
       title: "ملاحظات للإصدار القادم",

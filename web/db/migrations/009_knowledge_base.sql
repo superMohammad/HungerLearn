@@ -21,9 +21,9 @@ CREATE TABLE IF NOT EXISTS kb_posts (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Only answers have a parent; only admins answer; only answers can be promoted.
-    CHECK ((kind = 'answer') = (parent_id IS NOT NULL)),
-    CHECK (kind <> 'answer' OR author_kind = 'admin'),
-    CHECK (NOT promoted OR kind = 'answer')
+    CONSTRAINT kb_posts_answer_has_parent CHECK ((kind = 'answer') = (parent_id IS NOT NULL)),
+    CONSTRAINT kb_posts_answer_by_admin CHECK (kind <> 'answer' OR author_kind = 'admin'),
+    CONSTRAINT kb_posts_promoted_answer_only CHECK (NOT promoted OR kind = 'answer')
 );
 CREATE INDEX IF NOT EXISTS ix_kb_posts_procedure ON kb_posts (document_id, procedure_key, status);
 CREATE INDEX IF NOT EXISTS ix_kb_posts_parent ON kb_posts (parent_id);

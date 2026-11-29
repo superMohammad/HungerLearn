@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { approvePostAction, hidePostAction, promoteAnswerAction } from "@/app/knowledge-actions";
+import { approvePostAction, hidePostAction, promoteAnswerAction, withdrawPromotionAction } from "@/app/knowledge-actions";
 import { ensureAdmin } from "@/components/guard";
 import { AnswerForm } from "@/components/knowledge-forms";
 import { PendingButton } from "@/components/session-forms";
@@ -26,11 +26,23 @@ function PostCard({ post, t }: { post: AdminPost; t: Dict }) {
       {post.answers.map((answer) => (
         <div key={answer.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border-s-4 border-brand bg-surface-2 p-3">
           <p className="whitespace-pre-line" dir="auto">{answer.body}</p>
-          {answer.promoted ? <Pill tone="brand">{a.promoted}</Pill> : (
-            <form action={promoteAnswerAction.bind(null, answer.id)}>
-              <PendingButton idle={a.promote} busy={a.promoting} className={quiet} />
+          <div className="flex flex-wrap items-center gap-2">
+            {answer.promoted ? (
+              <>
+                <Pill tone="brand">{a.promoted}</Pill>
+                <form action={withdrawPromotionAction.bind(null, answer.id)}>
+                  <PendingButton idle={a.withdraw} busy={a.promoting} className={quiet} />
+                </form>
+              </>
+            ) : (
+              <form action={promoteAnswerAction.bind(null, answer.id)}>
+                <PendingButton idle={a.promote} busy={a.promoting} className={quiet} />
+              </form>
+            )}
+            <form action={hidePostAction.bind(null, answer.id)}>
+              <PendingButton idle={a.hideAnswer} busy={a.hiding} className={quiet} />
             </form>
-          )}
+          </div>
         </div>
       ))}
       <div className="flex flex-wrap gap-2">

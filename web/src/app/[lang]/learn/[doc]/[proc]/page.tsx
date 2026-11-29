@@ -42,7 +42,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
         </div>
       ) : null}
       {screen.kind === "empty" ? <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{t.learn.empty}</p> : null}
-      <KnowledgeSection knowledge={knowledge} documentId={documentId} procedureKey={proc} t={t} />
+      {screen.kind !== "empty" ? <KnowledgeSection knowledge={knowledge} documentId={documentId} procedureKey={proc} t={t} /> : null}
     </>
   );
 }

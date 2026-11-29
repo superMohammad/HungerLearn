@@ -17,6 +17,8 @@ Show one badge per mastered procedure on `/learn` using the existing mastery rec
 - All 32 database tests and 16 F05 browser checks passed.
 - Yasser ran both original SOP pairs on `c24254a`. Both runs showed the badge count `0 → 2 → 1 → 1 → 2`. The on-page count, badge markers, and SQL query agreed at every step.
 - Exam clicks were in English. Badge screenshots were captured in Arabic and English.
+- After merging `main` (`6d017ff`: light UI, title translations, bilingual names on `/learn`), `node scripts/check.mjs` passed again (web 165 unit tests, docproc, media, scripts, `next build`, guard-diff). F05 in Arabic and English is re-run by CI's `web-e2e` job on the PR head.
+- Second fresh-context review on the merged head: merge resolution correct, the count and markers come from one `badgesFor` list, no must-fix in code.
 
 ## Rollback
 

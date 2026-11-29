@@ -3,7 +3,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "@/lib/db";
 import { listClauses } from "@/lib/docproc";
 import { verifyEditedQuestion } from "@/lib/generation";
-import { generatePackageFor } from "@/lib/pipeline";
+import { runGeneration } from "@/lib/pipeline";
 import { canPublishWithFlags, flagsAfterEdit } from "@/lib/publication-rules";
 import { getDocument, getItem, getPackage, listPackageItems } from "@/lib/repo";
 import type { ItemEventAction, ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
@@ -84,7 +84,7 @@ export async function rejectPackage(packageId: string, actor: string, reason: st
       if (REVIEWABLE.includes(item.status)) await transition(tx, item, "rejected", actor, "reject", reason);
     }
   });
-  await generatePackageFor(pkg.procedureId, reason === "" ? "rejected by the reviewer" : reason);
+  await runGeneration(pkg.procedureId, reason === "" ? "rejected by the reviewer" : reason);
 }
 
 /** A human edit (prompt, feedback, option texts) is re-checked by the same gate before approval. */
@@ -115,17 +115,6 @@ export async function editQuestion(itemId: string, actor: string, edit: { prompt
   return { ok: true };
 }
 
-/** The newest package (by creation time, then id) of each procedure among these approved items. */
-function newestPackageByProcedure(items: readonly { procedure_key: string; package_id: string; package_created_at: Date }[]): Map<string, string> {
-  const newest = new Map<string, { id: string; at: number }>();
-  for (const i of items) {
-    const at = i.package_created_at.getTime();
-    const best = newest.get(i.procedure_key);
-    if (best === undefined || at > best.at || (at === best.at && i.package_id > best.id)) newest.set(i.procedure_key, { id: i.package_id, at });
-  }
-  return new Map([...newest].map(([key, pkg]) => [key, pkg.id]));
-}
-
 /**
  * Publishes the approved items of a version that the rule still lets publish. An approved item whose flags
  * block publication is held back unless a reviewer recorded an approve_override for it. Learners only ever
@@ -136,10 +125,18 @@ function newestPackageByProcedure(items: readonly { procedure_key: string; packa
  */
 export async function publishApproved(documentId: string, versionId: string, actor: string): Promise<PublishOutcome> {
   return sql().begin(async (tx) => {
-    const approved = await tx<{ id: string; flags: string[]; procedure_key: string; package_id: string; package_created_at: Date }[]>`
-      SELECT i.id, i.flags, i.procedure_key, i.package_id, p.created_at AS package_created_at
-      FROM training_items i JOIN training_packages p ON p.id = i.package_id
-      WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.status = 'approved'`;
+    const approved = await tx<{ id: string; flags: string[]; procedure_key: string; package_id: string }[]>`
+      SELECT id, flags, procedure_key, package_id FROM training_items
+      WHERE document_id = ${documentId} AND version_id = ${versionId} AND status = 'approved'`;
+    // The newest package of each procedure among those with approved or live items: an older package never
+    // replaces a newer one, whatever order the reviewer approves them in.
+    const newestRows = await tx<{ procedure_key: string; package_id: string }[]>`
+      SELECT DISTINCT ON (k.procedure_key) k.procedure_key, k.id AS package_id
+      FROM training_packages k
+      WHERE k.document_id = ${documentId} AND k.version_id = ${versionId}
+        AND EXISTS (SELECT 1 FROM training_items i WHERE i.package_id = k.id AND i.status IN ('approved', 'published'))
+      ORDER BY k.procedure_key, k.created_at DESC, k.id DESC`;
+    const newest = new Map(newestRows.map((r) => [r.procedure_key, r.package_id]));
     // A blocked approval is published only if a reviewer overrode it (an approve_override event exists).
     const blockedIds = approved.filter((i) => !canPublishWithFlags(i.flags)).map((i) => i.id);
     const overrideRows = blockedIds.length === 0 ? [] : await tx<{ id: string }[]>`
@@ -148,15 +145,16 @@ export async function publishApproved(documentId: string, versionId: string, act
         AND EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = i.id AND e.action = 'approve_override')`;
     const overridden = new Set(overrideRows.map((r) => r.id));
     const passing = approved.filter((i) => canPublishWithFlags(i.flags) || overridden.has(i.id));
-    const newest = newestPackageByProcedure(passing);
     const publishable = passing.filter((i) => newest.get(i.procedure_key) === i.package_id);
-    const superseded = passing.filter((i) => newest.get(i.procedure_key) !== i.package_id).map((i) => i.id);
+    // Every approved item of an older package is retired, held back by the gate or not, so it can't come back later.
+    const superseded = approved.filter((i) => newest.get(i.procedure_key) !== i.package_id).map((i) => i.id);
+    const newestIds = [...new Set(publishable.map((i) => i.package_id))];
     const publishableIds = publishable.map((i) => i.id);
     const procedures = [...new Set(publishable.map((i) => i.procedure_key))];
     const retired = procedures.length === 0 ? [] : await tx<{ id: string }[]>`
       UPDATE training_items SET status = 'outdated', updated_at = now()
       WHERE document_id = ${documentId} AND version_id = ${versionId} AND status = 'published'
-        AND procedure_key = ANY(${procedures})
+        AND procedure_key = ANY(${procedures}) AND package_id <> ALL(${newestIds}::uuid[])
       RETURNING id`;
     for (const row of retired) {
       await tx`
@@ -179,6 +177,8 @@ export async function publishApproved(documentId: string, versionId: string, act
         INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
         VALUES (${row.id}, ${actor}, 'publish', 'approved', 'published', ${versionId}, '')`;
     }
-    return { published: published.length, heldBack: approved.length - passing.length };
+    // Held back: approvals of the newest package that the gate still blocks (they stay approved).
+    const heldBack = approved.filter((i) => newest.get(i.procedure_key) === i.package_id).length - publishable.length;
+    return { published: published.length, heldBack };
   });
 }

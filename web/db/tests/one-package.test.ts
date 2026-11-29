@@ -106,6 +106,41 @@ test("an approved package replaces the published one of its procedure; other pro
   assert.equal(await statusOf(other), "published");
 });
 
+test("an older package approved after the newer one went live never replaces it (review order does not matter)", async () => {
+  const procId = await procedure("late-old");
+  const older = await pkg(procId, "late-old", 10, "verified");
+  const newer = await pkg(procId, "late-old", 1, "approved");
+  await publishApproved(DOC, VERSION, "admin:test");
+  assert.equal(await statusOf(newer), "published");
+  await testDb()`UPDATE training_items SET status = 'approved' WHERE id = ${older}`;
+  await publishApproved(DOC, VERSION, "admin:test");
+  assert.equal(await statusOf(newer), "published", "the newer live package stays live");
+  assert.equal(await statusOf(older), "outdated");
+});
+
+test("an older package's approval held back by the gate is retired too, so an override cannot revive it", async () => {
+  const procId = await procedure("held-old");
+  const older = await pkg(procId, "held-old", 10, "approved");
+  await testDb()`UPDATE training_items SET flags = '["quote_not_found"]'::jsonb WHERE id = ${older}`;
+  const newer = await pkg(procId, "held-old", 1, "approved");
+  await publishApproved(DOC, VERSION, "admin:test");
+  assert.equal(await statusOf(newer), "published");
+  assert.equal(await statusOf(older), "outdated");
+});
+
+test("publishing a package in two rounds keeps its first round live", async () => {
+  const procId = await procedure("rounds");
+  const first = await pkg(procId, "rounds", 5, "approved");
+  await publishApproved(DOC, VERSION, "admin:test");
+  const [{ package_id }] = await testDb()<{ package_id: string }[]>`SELECT package_id FROM training_items WHERE id = ${first}`;
+  const [second] = await testDb()<{ id: string }[]>`
+    INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote, payload, status)
+    VALUES (${package_id}, ${DOC}, ${VERSION}, 'rounds', 'courier', 'exam', 2, 'CW-02', 'q', ${testDb().json(MCQ as never)}, 'approved') RETURNING id`;
+  await publishApproved(DOC, VERSION, "admin:test");
+  assert.equal(await statusOf(first), "published");
+  assert.equal(await statusOf(second.id), "published");
+});
+
 test("a second generation of a procedure is refused while the first is running", async () => {
   const procId = await procedure("claim");
   const [first, second] = await Promise.all([claimGenerationJob(procId), claimGenerationJob(procId)]);
@@ -122,4 +157,6 @@ test("a generation job left running by a crashed server stops blocking after an 
   assert.equal(await claimGenerationJob(procId), null);
   await testDb()`UPDATE pipeline_jobs SET started_at = now() - interval '61 minutes' WHERE id = ${job as number}`;
   assert.notEqual(await claimGenerationJob(procId), null);
+  const [old] = await testDb()<{ status: string }[]>`SELECT status FROM pipeline_jobs WHERE id = ${job as number}`;
+  assert.equal(old.status, "failed", "the stale job is closed, so the document page offers the button again");
 });

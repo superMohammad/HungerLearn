@@ -53,17 +53,23 @@ function generationStep(procedure: Procedure): string {
 /**
  * Starts the generation job of one procedure, or returns null when one is already running for it (a
  * double-click on "Generate training", #39), so one click makes one package. The check and the insert hold
- * a per-procedure advisory lock, so two simultaneous clicks cannot both pass the check.
+ * an advisory lock on the job's step (the document page also matches generation jobs by step), so two
+ * simultaneous clicks cannot both pass the check. A job still running after STALE_GENERATION_MINUTES was
+ * left by a stopped server: it is marked failed here, so the page shows the button again.
  */
 export async function claimGenerationJob(procedureId: string): Promise<number | null> {
   const procedure = await getProcedure(procedureId);
   const step = generationStep(procedure);
   return sql().begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(9002, hashtext(${procedureId}))`;
+    await tx`SELECT pg_advisory_xact_lock(9002, hashtext(${`${procedure.documentId}/${procedure.versionId}/${step}`}))`;
+    await tx`
+      UPDATE pipeline_jobs SET status = 'failed', finished_at = now(),
+             error = ${`no progress for ${STALE_GENERATION_MINUTES} minutes (the server was probably stopped); generate again`}
+      WHERE document_id = ${procedure.documentId} AND version_id = ${procedure.versionId} AND step = ${step} AND status = 'running'
+        AND started_at <= now() - make_interval(mins => ${STALE_GENERATION_MINUTES})`;
     const running = await tx<{ id: number }[]>`
       SELECT id FROM pipeline_jobs
-      WHERE document_id = ${procedure.documentId} AND version_id = ${procedure.versionId} AND step = ${step} AND status = 'running'
-        AND started_at > now() - make_interval(mins => ${STALE_GENERATION_MINUTES})`;
+      WHERE document_id = ${procedure.documentId} AND version_id = ${procedure.versionId} AND step = ${step} AND status = 'running'`;
     if (running.length > 0) return null;
     const [job] = await tx<{ id: number }[]>`
       INSERT INTO pipeline_jobs (document_id, version_id, step, status)
@@ -135,16 +141,18 @@ export async function generatePackageFor(procedureId: string, reviewerFeedback: 
 }
 
 /**
- * Background wrapper used by the admin's per-procedure "generate" button. A click while that procedure's
- * generation is still running starts nothing (logged), so a double-click cannot make two packages.
+ * Background wrapper used by the admin's per-procedure "generate" button and by reject-and-regenerate. A
+ * request while that procedure's generation is still running starts nothing (logged) and returns false, so a
+ * double-click cannot make two packages.
  */
-export async function runGeneration(procedureId: string, reviewerFeedback: string): Promise<void> {
+export async function runGeneration(procedureId: string, reviewerFeedback: string): Promise<boolean> {
   const jobId = await claimGenerationJob(procedureId);
   if (jobId === null) {
     console.warn("generation already running for this procedure; the click is ignored", { procedureId });
-    return;
+    return false;
   }
   await runJob(jobId, () => generatePackageFor(procedureId, reviewerFeedback));
+  return true;
 }
 
 // ---------------------------------------------------------------- stage 6: carry over or regenerate per procedure

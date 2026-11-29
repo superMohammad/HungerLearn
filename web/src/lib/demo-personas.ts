@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PersonName } from "./names";
 
 /**
  * The demo personas behind `pnpm db:seed`: one sign-in account per learner in
@@ -17,26 +18,26 @@ export const GoldLearnersSchema = z.object({
   ),
 });
 
-/** Display names for the demo personas (synthetic). */
-export const NAMES: Record<string, string> = {
-  "HL-101": "فهد العتيبي",
-  "HL-102": "سارة القحطاني",
-  "HL-103": "ناصر الدوسري",
-  "HL-104": "خالد الغامدي",
-  "HL-105": "هيا الزهراني",
-  "HL-106": "ماجد الحربي",
-  "HL-107": "ريان الشهري",
-  "HL-201": "نورة الشمري",
-  "HL-202": "عبدالله المطيري",
-  "HL-203": "منيرة السبيعي",
-  "HL-204": "لمى القرني",
-  "HL-205": "تركي العنزي",
-  "HL-301": "مطعم ليمونة",
-  "HL-302": "متجر الريحان",
-  "HL-303": "مخبز السنبلة",
-  "HL-304": "مقهى الهيل",
-  "HL-305": "مطعم سنا",
-  "HL-306": "مقهى الدلة",
+/** Display names for the demo personas (synthetic): English is the primary name, Arabic is shown in the Arabic UI. */
+export const NAMES: Record<string, PersonName> = {
+  "HL-101": { en: "Fahad Alotaibi", ar: "فهد العتيبي" },
+  "HL-102": { en: "Sara Alqahtani", ar: "سارة القحطاني" },
+  "HL-103": { en: "Nasser Aldosari", ar: "ناصر الدوسري" },
+  "HL-104": { en: "Khalid Alghamdi", ar: "خالد الغامدي" },
+  "HL-105": { en: "Haya Alzahrani", ar: "هيا الزهراني" },
+  "HL-106": { en: "Majed Alharbi", ar: "ماجد الحربي" },
+  "HL-107": { en: "Rayan Alshehri", ar: "ريان الشهري" },
+  "HL-201": { en: "Noura Alshammari", ar: "نورة الشمري" },
+  "HL-202": { en: "Abdullah Almutairi", ar: "عبدالله المطيري" },
+  "HL-203": { en: "Munira Alsubaie", ar: "منيرة السبيعي" },
+  "HL-204": { en: "Lama Alqarni", ar: "لمى القرني" },
+  "HL-205": { en: "Turki Alanazi", ar: "تركي العنزي" },
+  "HL-301": { en: "Laymouna Restaurant", ar: "مطعم ليمونة" },
+  "HL-302": { en: "Alrayhan Store", ar: "متجر الريحان" },
+  "HL-303": { en: "Alsunbula Bakery", ar: "مخبز السنبلة" },
+  "HL-304": { en: "Alhail Cafe", ar: "مقهى الهيل" },
+  "HL-305": { en: "Sana Restaurant", ar: "مطعم سنا" },
+  "HL-306": { en: "Aldalla Cafe", ar: "مقهى الدلة" },
 };
 
 /** Demo sign-in emails (reserved .test domain). */
@@ -75,7 +76,7 @@ export type GoldLearner = z.infer<typeof GoldLearnersSchema>["learners"][number]
 const DEMO_EMAIL_DOMAIN = "@hungerlearn.test";
 
 /** The platform admin account; its email must not collide with a learner's. */
-export const ADMIN = { email: "admin@hungerlearn.test", name: "ريم الحربي" } as const;
+export const ADMIN: { email: string; name: PersonName } = { email: "admin@hungerlearn.test", name: { en: "Reem Alharbi", ar: "ريم الحربي" } };
 
 /** Every reason the seed would fail or collide for these learners; empty when each has a full, unique persona. */
 export function personaProblems(learners: readonly GoldLearner[]): string[] {

@@ -107,6 +107,7 @@ async function main(): Promise<void> {
             procedureKey: `P${ordinal + 1}`,
             ordinal,
             ...draft,
+            titleTranslation: null,
           };
           const clauses = d.clauses.filter((c) => draft.stableIds.includes(c.stableId));
           let outcome: ProcedureOutcome;

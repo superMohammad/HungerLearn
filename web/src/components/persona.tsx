@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { signOut } from "@/app/actions";
+import { nameFor } from "@/lib/names";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { getLearner } from "@/lib/repo";
 import { getSession } from "@/lib/session";
@@ -30,7 +31,7 @@ export async function AccountMenu() {
   return (
     <div className={`flex items-center gap-4 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
       <Link href={session.kind === "admin" ? "/admin" : "/learn"} className={`hidden leading-tight sm:block ${lang === "ar" ? "text-start" : "text-end"}`}>
-        <span className="block text-sm font-semibold" dir="auto">{session.displayName}</span>
+        <span className="block text-sm font-semibold" dir="auto">{nameFor(session.displayName, lang)}</span>
         <span className="block text-xs text-ink-soft">{subtitle}</span>
       </Link>
       <form action={signOut}>

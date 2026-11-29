@@ -5,14 +5,16 @@ import { ensureLearner } from "@/components/guard";
 import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { levelFor } from "@/lib/compose";
 import { branchName } from "@/lib/i18n";
-import { getDict } from "@/lib/i18n-server";
+import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
+import { nameFor } from "@/lib/names";
+import { TitleTranslation } from "@/components/title-translation";
 import { getLearner } from "@/lib/repo";
 
 async function LearnerHome() {
   await connection();
   const learnerId = await ensureLearner();
-  const [learner, t] = await Promise.all([getLearner(learnerId), getDict()]);
+  const [learner, t, lang] = await Promise.all([getLearner(learnerId), getDict(), getLang()]);
   const progress = await learnerProgress(learner);
   // Built from the learner's procedures at render time, so the notice follows the UI language.
   const updated = progress.filter((p) => p.state === "needs_refresh");
@@ -21,7 +23,7 @@ async function LearnerHome() {
 
   return (
     <>
-      <PageHeader eyebrow={`${t.labels.role[learner.role]} · ${branchName(t, learner.branch)}`} title={t.learn.greeting(learner.name)}>
+      <PageHeader eyebrow={`${t.labels.role[learner.role]} · ${branchName(t, learner.branch)}`} title={t.learn.greeting(nameFor({ en: learner.name, ar: learner.nameAr }, lang))}>
         {t.learn.intro}
       </PageHeader>
 
@@ -58,6 +60,7 @@ async function LearnerHome() {
             <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="flex min-h-16 items-center justify-between gap-4 rounded-3xl border border-line bg-surface p-5 hover:border-brand">
               <span>
                 <span className="block text-lg font-bold" dir="auto">{p.title}</span>
+                <TitleTranslation translation={p.titleTranslation} documentLanguage={p.documentLanguage} uiLanguage={lang} className="block text-sm text-ink" />
                 <span className="text-sm text-ink-soft" dir="auto">{p.documentTitle}</span>
               </span>
               <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>

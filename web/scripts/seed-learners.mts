@@ -1,6 +1,7 @@
 /**
  * Seeds demo learners from the synthetic corpus (data/synthetic_sops/dev/gold/learners.json), one sign-in
- * account per learner, and the platform admin account. All demo accounts share DEMO_PASSWORD (web/.env.local).
+ * account per learner, and the platform admin account. All demo accounts share DEMO_PASSWORD (web/.env.local). The
+ * sign-in page does not list them: they serve verify-app, the e2e tests and the admin's own sign-in.
  * Run: pnpm db:seed
  */
 import { readFile } from "node:fs/promises";
@@ -30,18 +31,18 @@ async function main(): Promise<void> {
       const name = required(NAMES, l.learner_id, "display name");
       const branch = required(BRANCH_AR, l.branch, "Arabic branch name");
       await db`
-        INSERT INTO learners (learner_id, name, role, branch, language, device)
-        VALUES (${l.learner_id}, ${name}, ${l.role}, ${branch}, ${l.language}, ${DEVICE_FOR_ROLE[l.role]})
-        ON CONFLICT (learner_id) DO UPDATE SET name = EXCLUDED.name, branch = EXCLUDED.branch`;
+        INSERT INTO learners (learner_id, name, name_ar, role, branch, language, device)
+        VALUES (${l.learner_id}, ${name.en}, ${name.ar}, ${l.role}, ${branch}, ${l.language}, ${DEVICE_FOR_ROLE[l.role]})
+        ON CONFLICT (learner_id) DO UPDATE SET name = EXCLUDED.name, name_ar = EXCLUDED.name_ar, branch = EXCLUDED.branch`;
       await db`
-        INSERT INTO accounts (email, password_hash, display_name, kind, learner_id)
-        VALUES (${required(EMAILS, l.learner_id, "email")}, ${await hashPassword(password)}, ${name}, 'learner', ${l.learner_id})
-        ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, display_name = EXCLUDED.display_name`;
+        INSERT INTO accounts (email, password_hash, display_name, display_name_ar, kind, learner_id)
+        VALUES (${required(EMAILS, l.learner_id, "email")}, ${await hashPassword(password)}, ${name.en}, ${name.ar}, 'learner', ${l.learner_id})
+        ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, display_name = EXCLUDED.display_name, display_name_ar = EXCLUDED.display_name_ar`;
     }
     await db`
-      INSERT INTO accounts (email, password_hash, display_name, kind, learner_id)
-      VALUES (${ADMIN.email}, ${await hashPassword(password)}, ${ADMIN.name}, 'admin', NULL)
-      ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, display_name = EXCLUDED.display_name`;
+      INSERT INTO accounts (email, password_hash, display_name, display_name_ar, kind, learner_id)
+      VALUES (${ADMIN.email}, ${await hashPassword(password)}, ${ADMIN.name.en}, ${ADMIN.name.ar}, 'admin', NULL)
+      ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, display_name = EXCLUDED.display_name, display_name_ar = EXCLUDED.display_name_ar`;
     console.log("seeded learners and accounts", { learners: gold.learners.length, admin: ADMIN.email });
   } finally {
     await db.end();

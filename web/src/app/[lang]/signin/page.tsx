@@ -5,8 +5,6 @@ import { Suspense } from "react";
 import { AuthShell } from "@/components/auth-shell";
 import { SignInForm } from "@/components/auth-forms";
 import { Skeleton } from "@/components/ui";
-import { listDemoAccounts } from "@/lib/accounts";
-import { serverEnv } from "@/lib/env";
 import { getDict } from "@/lib/i18n-server";
 import { getSession } from "@/lib/session";
 
@@ -16,9 +14,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function SignIn() {
   await connection();
-  const [session, demoAccounts] = await Promise.all([getSession(), listDemoAccounts()]);
+  const session = await getSession();
   if (session !== null) redirect(session.kind === "admin" ? "/admin" : "/learn");
-  return <SignInForm demoAccounts={demoAccounts} demoPassword={serverEnv().demoPassword} />;
+  return <SignInForm />;
 }
 
 export default async function SignInPage() {

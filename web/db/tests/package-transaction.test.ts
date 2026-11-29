@@ -63,7 +63,7 @@ async function seed(suffix: string): Promise<{ doc: HlDocument; procedure: Proce
     VALUES (${documentId}, 'v1', 'P1', 0, 'إجراء', ${t.json(["بلّغ"])}, ${t.json(["CW-01"])}) RETURNING id`;
   return {
     doc: { documentId, title: "اختبار", role: "courier", partnerType: null, language: "ar", currentVersionId: "v1" },
-    procedure: { id: proc.id, documentId, versionId: "v1", procedureKey: "P1", ordinal: 0, title: "إجراء", steps: ["بلّغ"], stableIds: ["CW-01"] },
+    procedure: { id: proc.id, documentId, versionId: "v1", procedureKey: "P1", ordinal: 0, title: "إجراء", steps: ["بلّغ"], stableIds: ["CW-01"], titleTranslation: null },
   };
 }
 

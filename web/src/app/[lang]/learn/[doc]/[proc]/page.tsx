@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
 import { Screen } from "@/components/screen";
 import { PageHeader, Skeleton } from "@/components/ui";
+import { passNeeded } from "@/lib/compose";
 import { nextScreen } from "@/lib/learning";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
@@ -15,7 +16,8 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
   const learnerId = await ensureLearner();
   const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), getDocument(documentId), getDict(), getLang()]);
   if (doc.role !== learner.role) throw new Error(`Procedure ${documentId}/${proc} is for role ${doc.role}, not ${learner.role}`);
-  const screen = await nextScreen(learner, doc, proc, query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.start === "1" ? "questions" : "auto");
+  const mode = query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.retake === "1" ? "retake" : query.start === "1" ? "questions" : "auto";
+  const screen = await nextScreen(learner, doc, proc, mode);
   const key = screen.kind === "screen" ? (screen.spec.kind === "question" ? screen.spec.itemId : screen.spec.kind) : screen.kind;
   return (
     <>
@@ -33,6 +35,20 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
       {screen.kind === "mastered" ? (
         <div className="grid gap-3">
           <p className="rounded-3xl bg-accent p-8 text-center text-xl font-bold text-on-accent">{t.learn.masteredBanner}</p>
+          <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link>
+        </div>
+      ) : null}
+      {screen.kind === "result" ? (
+        <div className="grid gap-3" data-testid="exam-result">
+          <div className={`rounded-3xl p-8 text-center ${screen.passed ? "bg-accent text-on-accent" : "border border-line bg-surface text-ink"}`}>
+            <p className="text-3xl font-bold" data-testid="exam-score">{t.learn.result.score(screen.correct, screen.total)}</p>
+            <p className="mt-3 text-lg">{screen.passed ? t.learn.result.passed : t.learn.result.notYet(passNeeded(screen.total))}</p>
+          </div>
+          {screen.passed ? null : (
+            <Link href={`/learn/${documentId}/${proc}?retake=1`} className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand px-6 text-lg font-bold text-bg">
+              {t.learn.result.retake}
+            </Link>
+          )}
           <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link>
         </div>
       ) : null}

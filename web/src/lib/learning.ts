@@ -1,6 +1,6 @@
 import "server-only";
 import { netChanges } from "@/lib/carry-over";
-import { composeScreen, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
+import { composeScreen, examRounds, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
 import { sql } from "@/lib/db";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
@@ -45,6 +45,8 @@ export async function listAttempts(learnerId: string, documentId: string, versio
 export type LearnScreen =
   | { kind: "screen"; spec: ScreenSpec; title: string; titleTranslation: string | null; changesAvailable: boolean }
   | { kind: "mastered"; title: string; titleTranslation: string | null }
+  /** The end of an exam round: the score, and whether it reached the pass mark (badge) or a retake is offered. */
+  | { kind: "result"; correct: number; total: number; passed: boolean; title: string; titleTranslation: string | null }
   | { kind: "empty"; title: string; titleTranslation: string | null };
 
 /**
@@ -57,8 +59,9 @@ export type LearnScreen =
  * A learner whose badge was earned on an earlier upload sees "passed", not the carried copy of the same
  * training, when every later upload carried the procedure over unchanged (see carriedSince).
  * With nothing to show, "changes" behaves like "auto".
+ * Mode "retake" starts a retake after a round below the pass mark (the result screen's button).
  */
-export type ScreenMode = "auto" | "lesson" | "questions" | "changes";
+export type ScreenMode = "auto" | "lesson" | "questions" | "changes" | "retake";
 
 async function storedMastery(learnerId: string, documentId: string, procedureKey: string): Promise<{ state: MasteryState; versionId: string } | null> {
   const rows = await sql()<{ state: MasteryState; version_id: string }[]>`
@@ -146,14 +149,17 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   // Without an exam the learner can answer, the procedure cannot be passed: not ready rather than a loop (#38).
   if (!questions.some((q) => q.kind === "exam")) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
-  const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene });
+  const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene, rule: q.stableId });
   const step = nextStepForLayout(
     layout, ready,
     questions.filter((q) => q.kind === "practice").map(asStep),
     questions.filter((q) => q.kind === "exam").map(asStep),
     attempts,
+    mode === "retake",
   );
-  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
+  if (step.kind === "result") {
+    return { kind: "result", correct: step.correct, total: step.total, passed: step.passed, title: procedure.title, titleTranslation: procedure.titleTranslation };
+  }
   const q = questions.find((x) => x.id === step.itemId) as QuestionItem;
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
@@ -191,22 +197,18 @@ async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionI
 }
 
 /**
- * Mastered once every answerable published exam item's latest attempt is correct (an item the learner can
- * never be shown does not block the badge, #38). "Latest" breaks created_at ties by id, the same order as
- * listAttempts, so the stored state matches the next screen.
+ * Mastered once an exam round reaches the pass mark (examRounds, the same rule as the learner's screen), over the
+ * answerable published exam items: an item the learner can never be shown does not count (#38). The attempts come
+ * from listAttempts, oldest first with ties by id, so the stored state matches the next screen.
  */
 export async function masteryState(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<MasteryState> {
-  const exams = answerableQuestions(await listPublishedItems(documentId, versionId, procedureKey), documentId, versionId, procedureKey)
-    .filter((q) => q.kind === "exam").map((q) => q.id);
+  const [items, attempts] = await Promise.all([
+    listPublishedItems(documentId, versionId, procedureKey),
+    listAttempts(learnerId, documentId, versionId, procedureKey),
+  ]);
+  const exams = answerableQuestions(items, documentId, versionId, procedureKey).filter((q) => q.kind === "exam");
   if (exams.length === 0) return "in_progress";
-  const [row] = await sql()<{ exams: number; passed: number }[]>`
-    SELECT COUNT(*)::int AS exams,
-           COUNT(*) FILTER (WHERE (SELECT a.correct FROM attempts a WHERE a.item_id = i.id AND a.learner_id = ${learnerId}
-                                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1))::int AS passed
-    FROM training_items i
-    WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.procedure_key = ${procedureKey}
-      AND i.kind = 'exam' AND i.status = 'published' AND i.id = ANY(${exams}::uuid[])`;
-  return row.exams > 0 && row.passed === row.exams ? "mastered" : "in_progress";
+  return examRounds(exams, attempts).passed ? "mastered" : "in_progress";
 }
 
 /**

@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
 import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { levelFor } from "@/lib/compose";
+import { examScores, scoreKey, type ExamScore } from "@/lib/exam-results";
+import type { Dict } from "@/lib/i18n";
 import { branchName } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
@@ -11,11 +13,22 @@ import { nameFor } from "@/lib/names";
 import { TitleTranslation } from "@/components/title-translation";
 import { getLearner } from "@/lib/repo";
 
+/** "Exam 2/3 · Passed" under a procedure, once the learner finished an exam round on its current version. */
+function ExamScoreLine({ score, t }: { score: ExamScore | undefined; t: Dict }) {
+  if (score === undefined) return null;
+  return (
+    <span className="text-sm text-ink-soft" data-testid="exam-score-line">
+      {t.learn.examLabel} <span className="num" dir="ltr">{score.correct}/{score.total}</span>
+      {t.learn.noteSeparator}{score.passed ? t.learn.examPassed : t.learn.examNotYet}
+    </span>
+  );
+}
+
 async function LearnerHome() {
   await connection();
   const learnerId = await ensureLearner();
   const [learner, t, lang] = await Promise.all([getLearner(learnerId), getDict(), getLang()]);
-  const progress = await learnerProgress(learner);
+  const [progress, scores] = await Promise.all([learnerProgress(learner), examScores({ learnerId, role: learner.role })]);
   // Built from the learner's procedures at render time, so the notice follows the UI language.
   const updated = progress.filter((p) => p.state === "needs_refresh");
   const mastered = progress.filter((p) => p.state === "mastered");
@@ -63,10 +76,13 @@ async function LearnerHome() {
                 <TitleTranslation translation={p.titleTranslation} documentLanguage={p.documentLanguage} uiLanguage={lang} className="block text-sm text-ink" />
                 <span className="text-sm text-ink-soft" dir="auto">{p.documentTitle}</span>
               </span>
-              <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>
-                {p.state === "mastered" ? <CheckIcon /> : p.state === "needs_refresh" ? <WarnIcon /> : null}
-                {t.labels.mastery[p.state]}
-              </Pill>
+              <span className="flex flex-col items-end gap-2">
+                <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>
+                  {p.state === "mastered" ? <CheckIcon /> : p.state === "needs_refresh" ? <WarnIcon /> : null}
+                  {t.labels.mastery[p.state]}
+                </Pill>
+                <ExamScoreLine score={scores.get(scoreKey(learnerId, p.documentId, p.procedureKey))} t={t} />
+              </span>
             </Link>
           </li>
         ))}

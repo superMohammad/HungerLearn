@@ -194,8 +194,8 @@ test("needs_refresh stays (at the version where the refresh started) until every
   const passed = await gradeAnswer(l, f.exams[1], RIGHT, "sure");
   assert.equal(passed.state, "mastered");
   assert.deepEqual(await mastery("b7-recheck", f.documentId), { state: "mastered", version_id: "v2" });
-  assert.equal(await screenKind("b7-recheck", f.documentId, "auto"), "mastered");
-  assert.equal(await screenKind("b7-recheck", f.documentId, "changes"), "mastered", "no what-changed once the badge is back");
+  assert.equal(await screenKind("b7-recheck", f.documentId, "auto"), "result", "the passed result screen (2 of 2)");
+  assert.equal(await screenKind("b7-recheck", f.documentId, "changes"), "result", "no what-changed once the badge is back");
 });
 
 test("skipped upload: the learner sees the net change since the version they learned; passing marks the current version", async () => {

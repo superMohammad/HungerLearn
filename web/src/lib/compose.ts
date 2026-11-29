@@ -177,29 +177,98 @@ export function levelFor(masteredCount: number, totalForRole: number): Level {
 }
 
 export type AttemptLite = { itemId: string; correct: boolean; at: number };
-export type StepItem = { id: string; format: QuestionFormat };
+/** `rule` is the clause (stable id) an item teaches; a retake practises the rules of the missed exam questions. */
+export type StepItem = { id: string; format: QuestionFormat; rule?: string };
+
+/** Correct answers needed to pass an exam of `total` questions: at least two thirds (1/1, 2/2, 2/3, 3/4, 4/5 …). */
+export function passNeeded(total: number): number {
+  return Math.ceil((total * 2) / 3);
+}
+
+/** The pass mark: at least two thirds of the exam questions correct. */
+export function passMark(correct: number, total: number): boolean {
+  return total > 0 && correct >= passNeeded(total);
+}
+
+/** The exam as rounds, derived from the attempt timeline (oldest first). See examRounds. */
+export type ExamRounds = {
+  /** Completed rounds. 0 = the first round is still running. */
+  rounds: number;
+  /** The score when the last round ended: exam items whose latest answer was correct, out of all exam items. */
+  correct: number;
+  total: number;
+  /** A round reached the pass mark. Final: later answers do not take the pass away. */
+  passed: boolean;
+  /** Exam items the current round still needs. */
+  due: string[];
+  /** Index in the ordered attempts of the answer that ended the last round (-1 before the first). */
+  roundEndIndex: number;
+};
 
 /**
- * Which item comes next. Practice items each need one attempt; then exam items. A wrong exam answer
- * sends the learner back through practice before the failed exam items are retried. Right after a
- * wrong exam answer ("Not yet") the next item is the first due one (practice, then exam) in a different
- * format, when a due published item offers one; otherwise, e.g. with a single format, the order above
- * is kept. Already-passed exam items are not re-asked.
- * Mastered = the latest attempt of every exam item is correct.
+ * Splits a learner's exam answers into rounds. Round 1 needs every exam item; each later round needs the items
+ * whose latest answer was wrong when the previous round ended. A round ends when all its items have an answer,
+ * and its score is the number of exam items whose latest answer is correct. The first round at the pass mark
+ * passes the procedure for good. `ordered` must be oldest first (ties in insert order, as listAttempts returns).
  */
-export function nextStep(practice: readonly StepItem[], exam: readonly StepItem[], attempts: readonly AttemptLite[]):
-  { kind: "practice" | "exam"; itemId: string } | { kind: "mastered" } {
+export function examRounds(exam: readonly { id: string }[], ordered: readonly AttemptLite[]): ExamRounds {
+  const ids = exam.map((i) => i.id);
+  const isExam = new Set(ids);
+  const latest = new Map<string, boolean>();
+  let required = new Set(ids);
+  let answered = new Set<string>();
+  let rounds = 0, correct = 0, roundEndIndex = -1;
+  for (const [index, a] of ordered.entries()) {
+    if (!isExam.has(a.itemId)) continue;
+    latest.set(a.itemId, a.correct);
+    if (required.has(a.itemId)) answered.add(a.itemId);
+    if (required.size > 0 && answered.size === required.size) {
+      rounds += 1;
+      roundEndIndex = index;
+      correct = ids.filter((id) => latest.get(id) === true).length;
+      if (passMark(correct, ids.length)) {
+        return { rounds, correct, total: ids.length, passed: true, due: [], roundEndIndex };
+      }
+      required = new Set(ids.filter((id) => latest.get(id) !== true));
+      answered = new Set();
+    }
+  }
+  return { rounds, correct, total: ids.length, passed: false, due: ids.filter((id) => required.has(id) && !answered.has(id)), roundEndIndex };
+}
+
+export type NextStep = { kind: "practice" | "exam"; itemId: string } | { kind: "result"; correct: number; total: number; passed: boolean };
+
+/**
+ * Which item comes next. Practice items each need one answer, then the exam round asks every exam item once:
+ * a wrong answer no longer interrupts it. When the round ends the learner sees the result ("2 of 3"). At the
+ * pass mark that is the end. Below it, the result screen waits until the learner chooses to retake (`retake`),
+ * or has already answered something since the round ended. The retake first asks the practice items of the
+ * missed rules (all practice when none matches), then only the exam items still wrong (see examRounds).
+ * B5: right after a wrong exam answer the next due item is in a different format, when one is due.
+ */
+export function nextStep(practice: readonly StepItem[], exam: readonly StepItem[], attempts: readonly AttemptLite[], retake = false): NextStep {
   const known = new Set([...practice, ...exam].map((i) => i.id));
   const ordered = attempts.filter((a) => known.has(a.itemId)).sort((x, y) => x.at - y.at);
-  const latest = new Map<string, AttemptLite>();
-  for (const a of ordered) latest.set(a.itemId, a);
-  const failedExam = exam.filter((i) => latest.get(i.id)?.correct === false);
-  const lastFailAt = Math.max(-1, ...failedExam.map((i) => (latest.get(i.id) as AttemptLite).at));
+  const r = examRounds(exam, ordered);
+  const result = { kind: "result" as const, correct: r.correct, total: r.total, passed: r.passed };
+  if (r.passed) return result;
+  const sinceRoundEnd = ordered.slice(r.roundEndIndex + 1);
+  if (r.rounds > 0 && sinceRoundEnd.length === 0 && !retake) return result;
+  let practiceDue: StepItem[];
+  if (r.rounds === 0) {
+    const answered = new Set(ordered.map((a) => a.itemId));
+    practiceDue = practice.filter((i) => !answered.has(i.id));
+  } else {
+    const missedRules = new Set(exam.filter((i) => r.due.includes(i.id) && i.rule !== undefined).map((i) => i.rule));
+    const targeted = practice.filter((i) => i.rule !== undefined && missedRules.has(i.rule));
+    const answeredSince = new Set(sinceRoundEnd.map((a) => a.itemId));
+    practiceDue = (targeted.length > 0 ? targeted : practice).filter((i) => !answeredSince.has(i.id));
+  }
   const due = [
-    ...practice.filter((i) => (latest.get(i.id)?.at ?? -2) <= lastFailAt).map((i) => ({ kind: "practice" as const, item: i })),
-    ...exam.filter((i) => latest.get(i.id)?.correct !== true).map((i) => ({ kind: "exam" as const, item: i })),
+    ...practiceDue.map((i) => ({ kind: "practice" as const, item: i })),
+    ...exam.filter((i) => r.due.includes(i.id)).map((i) => ({ kind: "exam" as const, item: i })),
   ];
-  if (due.length === 0) return { kind: "mastered" };
+  if (due.length === 0) return result;
   const last = ordered.at(-1);
   const justFailed = last !== undefined && !last.correct ? exam.find((i) => i.id === last.itemId) : undefined;
   const pick = (justFailed === undefined ? undefined : due.find((d) => d.item.format !== justFailed.format)) ?? due[0];
@@ -216,10 +285,10 @@ export type LayoutStepItem = StepItem & { scene: string | null };
  */
 export function nextStepForLayout(
   layout: Layout, video: LayoutVideo | null,
-  practice: readonly LayoutStepItem[], exam: readonly LayoutStepItem[], attempts: readonly AttemptLite[],
-): ReturnType<typeof nextStep> {
+  practice: readonly LayoutStepItem[], exam: readonly LayoutStepItem[], attempts: readonly AttemptLite[], retake = false,
+): NextStep {
   const fits = (i: LayoutStepItem) => fitsLayout(layout, i, video);
-  return nextStep(orderForLayout(practice, fits), orderForLayout(exam, fits), attempts);
+  return nextStep(orderForLayout(practice, fits), orderForLayout(exam, fits), attempts, retake);
 }
 
 /**

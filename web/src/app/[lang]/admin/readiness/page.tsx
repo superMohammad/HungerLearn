@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AskBox } from "@/components/ask-box";
 import { ensureAdmin } from "@/components/guard";
-import { Card, Meter, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { Card, CheckIcon, Meter, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { examScores, scoreKey } from "@/lib/exam-results";
 import { readinessRows, summarize, type ReadinessFilter } from "@/lib/readiness";
 import { listLearners } from "@/lib/repo";
 import { branchName } from "@/lib/i18n";
@@ -21,7 +22,14 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
   await connection();
   await ensureAdmin();
   const filter = parseFilter(await searchParams);
-  const [rows, learners, t] = await Promise.all([readinessRows(filter), listLearners(), getDict()]);
+  const [rows, learners, t, scores] = await Promise.all([
+    readinessRows(filter), listLearners(), getDict(),
+    examScores({ ...(filter.learnerId === null ? {} : { learnerId: filter.learnerId }), ...(filter.role === null ? {} : { role: filter.role }) }),
+  ]);
+  const scored = rows.flatMap((row) => {
+    const score = scores.get(scoreKey(row.learnerId, row.documentId, row.procedureKey));
+    return score === undefined ? [] : [{ row, score }];
+  });
   const r = t.admin.readiness;
   const { procedures, branches } = summarize(rows);
   const retrain = rows.filter((r) => r.state !== "mastered");
@@ -73,6 +81,38 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
           </div>
         </Card>
       </div>
+
+      <Card className="">
+        <h2 className="mb-1 text-lg font-bold">{r.examResults} <span className="num text-ink-soft">({scored.length})</span></h2>
+        <p className="text-sm text-ink-soft">{r.examResultsNote}</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm" data-testid="exam-results">
+            <thead className="text-ink-soft">
+              <tr className="border-b border-line">
+                <th className="py-2 text-start font-medium">{r.name}</th>
+                <th className="py-2 text-start font-medium">{r.branch}</th>
+                <th className="py-2 text-start font-medium">{r.procedure}</th>
+                <th className="py-2 text-start font-medium">{r.score}</th>
+                <th className="py-2 text-start font-medium">{r.result}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scored.map(({ row, score }) => (
+                <tr key={`${row.learnerId}-${row.documentId}-${row.procedureKey}`} className="border-b border-line last:border-0">
+                  <td className="py-2 pe-4 font-medium"><span dir="auto">{row.name}</span></td>
+                  <td className="py-2 pe-4">{branchName(t, row.branch)}</td>
+                  <td className="py-2 pe-4"><span dir="auto">{row.procedureTitle}</span></td>
+                  <td className="py-2 pe-4"><span className="num" dir="ltr">{score.correct}/{score.total}</span></td>
+                  <td className="py-2">
+                    <Pill tone={score.passed ? "brand" : "warn"}>{score.passed ? <CheckIcon /> : <WarnIcon />}{score.passed ? t.learn.examPassed : t.learn.examNotYet}</Pill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {scored.length === 0 ? <p className="mt-3 text-ink-soft">{t.common.noData}</p> : null}
+        </div>
+      </Card>
 
       <Card className="">
         <h2 className="mb-1 text-lg font-bold">{r.needsTraining} <span className="num text-ink-soft">({retrain.length})</span></h2>

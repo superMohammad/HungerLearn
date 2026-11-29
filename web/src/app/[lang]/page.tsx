@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Suspense } from "react";
 import { BrandPhoto, hasBrandPhoto } from "@/components/brand-photo";
 import { AccountMenu } from "@/components/persona";
 import { CheckIcon, TopBar } from "@/components/ui";
@@ -11,17 +10,17 @@ import { ROLES } from "@/lib/types";
 function PhonePreview({ t }: { t: Dict["landing"]["preview"] }) {
   return (
     <div className="relative mx-auto w-[280px] sm:w-[300px]" aria-hidden="true">
-      <div className="rounded-[2.6rem] border-[10px] border-night bg-night shadow-2xl shadow-night/30">
+      <div className="rounded-[2.6rem] border-[10px] border-ink/10 bg-surface shadow-xl">
         <div className="overflow-hidden rounded-[1.9rem] bg-bg">
-          <div className="relative aspect-[9/11] bg-night-2">
+          <div className="relative aspect-[9/11] bg-surface-2">
             {hasBrandPhoto("lesson-frame") ? (
               <BrandPhoto name="lesson-frame" alt="" className="object-cover" priority />
             ) : (
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,var(--sun)_0,transparent_45%)] opacity-25" />
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_30%,var(--accent)_0,transparent_45%)] opacity-25" />
             )}
-            <span className="absolute end-3 top-3 rounded-lg bg-on-night px-2 py-1 text-[10px] font-bold text-night">HungerLearn</span>
-            <div className="absolute inset-x-3 bottom-3 rounded-xl bg-night/85 px-3 py-2 text-sm font-bold text-on-night">
-              <span className="text-sun">✓</span> {t.overlay}
+            <span className="absolute end-3 top-3 rounded-lg bg-surface/90 px-2 py-1 text-[10px] font-bold text-brand">HungerLearn</span>
+            <div className="absolute inset-x-3 bottom-3 rounded-xl bg-surface/90 px-3 py-2 text-sm font-bold text-ink">
+              <span className="text-brand">✓</span> {t.overlay}
             </div>
           </div>
           <div className="p-4">
@@ -40,9 +39,9 @@ function PhonePreview({ t }: { t: Dict["landing"]["preview"] }) {
         </p>
         <p className="mt-1 text-xs text-ink-soft">{t.badgeBody}</p>
       </div>
-      <div className="absolute -bottom-8 -end-14 hidden w-44 rounded-2xl bg-night p-3 text-on-night shadow-xl sm:block">
-        <p className="text-xs text-on-night-soft">{t.level}</p>
-        <p className="mt-0.5 text-xl font-bold text-sun">{t.levelName}</p>
+      <div className="absolute -bottom-8 -end-14 hidden w-44 rounded-2xl border border-line bg-surface p-3 text-ink shadow-xl sm:block">
+        <p className="text-xs text-ink-soft">{t.level}</p>
+        <p className="mt-0.5 text-xl font-bold text-brand">{t.levelName}</p>
       </div>
     </div>
   );
@@ -59,7 +58,7 @@ export default async function Landing() {
   ];
   return (
     <>
-      <TopBar links={nav} persona={<Suspense fallback={null}><AccountMenu /></Suspense>} />
+      <TopBar links={nav} persona={<AccountMenu />} />
       <main>
         <section className="relative overflow-hidden">
           <div aria-hidden="true" className="absolute -top-40 end-[-10rem] size-[34rem] rounded-full bg-accent/25 blur-3xl" />
@@ -135,15 +134,15 @@ export default async function Landing() {
           </ul>
         </section>
 
-        <section id="journey" aria-labelledby="journey-title" className="scroll-mt-16 bg-night text-on-night">
+        <section id="journey" aria-labelledby="journey-title" className="scroll-mt-16 border-t-2 border-accent bg-surface-2 text-ink">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-8">
             <h2 id="journey-title" className="text-3xl font-bold sm:text-4xl">{l.journeyTitle}</h2>
             <ol className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
               {l.journey.map((s, i) => (
-                <li key={s.title} className="border-t-2 border-sun pt-5">
-                  <span className="num text-sm text-sun">0{i + 1}</span>
+                <li key={s.title} className="border-t-2 border-accent pt-5">
+                  <span className="num text-sm text-brand">0{i + 1}</span>
                   <h3 className="mt-2 text-xl font-bold">{s.title}</h3>
-                  <p className="mt-2 leading-relaxed text-on-night-soft">{s.body}</p>
+                  <p className="mt-2 leading-relaxed text-ink-soft">{s.body}</p>
                 </li>
               ))}
             </ol>
@@ -158,7 +157,7 @@ export default async function Landing() {
               <li key={level.name} className={`rounded-3xl p-6 ${i === 2 ? "bg-accent text-on-accent" : "border border-line bg-surface"}`}>
                 <div className="flex gap-1.5" aria-hidden="true">
                   {l.levels.map((_, j) => (
-                    <span key={j} className={`h-2 flex-1 rounded-full ${j <= i ? (i === 2 ? "bg-night" : "bg-brand") : "bg-surface-2"}`} />
+                    <span key={j} className={`h-2 flex-1 rounded-full ${j <= i ? "bg-brand" : "bg-surface-2"}`} />
                   ))}
                 </div>
                 <p className={`mt-5 text-sm font-semibold ${i === 2 ? "" : "text-ink-soft"}`}>{l.levelOrdinal[i]}</p>
@@ -193,19 +192,19 @@ export default async function Landing() {
               <p className="mt-2 text-on-accent/80">{l.ctaBody}</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link href="/signup" className="inline-flex min-h-13 items-center rounded-2xl bg-night px-7 text-lg font-bold text-on-night hover:bg-night-2">{l.startNow}</Link>
-              <Link href="/signin" className="inline-flex min-h-13 items-center rounded-2xl border-2 border-night px-7 text-lg font-bold text-night hover:bg-accent-strong">{t.common.signIn}</Link>
+              <Link href="/signup" className="inline-flex min-h-13 items-center rounded-2xl bg-brand px-7 text-lg font-bold text-bg hover:opacity-90">{l.startNow}</Link>
+              <Link href="/signin" className="inline-flex min-h-13 items-center rounded-2xl border-2 border-brand px-7 text-lg font-bold text-brand hover:bg-accent-strong">{t.common.signIn}</Link>
             </div>
           </div>
         </section>
       </main>
-      <footer className="bg-night text-on-night-soft">
+      <footer className="border-t border-line bg-surface text-ink-soft">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 py-10 text-sm sm:px-8 md:flex-row">
-          <p><span className="font-bold text-on-night">HungerLearn</span> · {l.footerTagline}</p>
+          <p><span className="font-bold text-ink">HungerLearn</span> · {l.footerTagline}</p>
           <nav aria-label={l.footerNav} className="flex gap-5">
-            <Link href="/signin" className="hover:text-on-night">{t.common.signIn}</Link>
-            <Link href="/signup" className="hover:text-on-night">{t.common.signUp}</Link>
-            <Link href="/#faq" className="hover:text-on-night">{l.faqTitle}</Link>
+            <Link href="/signin" className="hover:text-ink">{t.common.signIn}</Link>
+            <Link href="/signup" className="hover:text-ink">{t.common.signUp}</Link>
+            <Link href="/#faq" className="hover:text-ink">{l.faqTitle}</Link>
           </nav>
         </div>
       </footer>

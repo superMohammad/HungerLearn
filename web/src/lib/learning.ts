@@ -252,6 +252,7 @@ export async function gradeAnswer(learner: Learner, itemId: string, answer: Answ
  */
 export async function flagAffectedLearners(documentId: string, procedureKey: string, newVersionId: string, message: string): Promise<string[]> {
   return sql().begin(async (tx) => {
+    // web/e2e/b9-fixtures.ts (upload) repeats this UPDATE and the notification insert: keep the two in sync.
     const rows = await tx<{ learner_id: string }[]>`
       UPDATE mastery
       SET version_id = CASE WHEN state = 'needs_refresh' THEN version_id ELSE ${newVersionId} END,

@@ -2,8 +2,10 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
+import { EMAILS } from "../src/lib/demo-personas";
 import { DICTIONARIES } from "../src/lib/i18n";
 import type { Role } from "../src/lib/types";
+import { B9Fixtures } from "./b9-fixtures";
 import { createFixtures, removeFixtures, type Fixtures } from "./f05-fixtures";
 
 /**
@@ -265,6 +267,19 @@ test.describe("F06 readiness page", () => {
   }
 });
 
+/** Chooses an option and submits it with a confidence tap, until the answer is accepted. */
+async function answerMcq(page: Page, option: string, sure: string): Promise<void> {
+  // "Next" does router.replace + router.refresh, so the question can re-render after the choice is made
+  // and lose it (the confidence buttons stay disabled). Choose and submit together until it is accepted.
+  const radio = page.getByRole("radio", { name: option });
+  const submit = page.getByRole("button", { name: sure, exact: true });
+  await expect(async () => {
+    await radio.check({ timeout: 2000 });
+    await submit.click({ timeout: 2000 });
+  }).toPass();
+  await expect(page.locator('section[aria-live="polite"]')).toBeVisible();
+}
+
 /**
  * F05 after a new upload (B7): a learner whose badge is being re-checked sees "What changed" (old and new
  * text of changed, added and removed clauses only) before the lesson and the new exam; needs_refresh stays
@@ -272,8 +287,8 @@ test.describe("F06 readiness page", () => {
  */
 test.describe("F05 what changed before the new exam (B7)", () => {
   const UI = {
-    ar: { whatChanged: "ما الذي تغيّر؟", from: "الرفع رقم 1", to: "الرفع رقم 2", toSkipped: "الرفع رقم 3", continue: "تابع إلى الدرس", start: "ابدأ التدريب", sure: "متأكد", next: "التالي", refresh: "يحتاج إعادة تدريب", mastered: "اجتاز", back: "العودة لإجراءاتي", review: "راجع ما تغيّر" },
-    en: { whatChanged: "What changed?", from: "Upload 1", to: "Upload 2", toSkipped: "Upload 3", continue: "Continue to the lesson", start: "Start training", sure: "I'm sure", next: "Next", refresh: "Needs a refresher", mastered: "Passed", back: "Back to my procedures", review: "Review what changed" },
+    ar: { whatChanged: "ما الذي تغيّر؟", from: "الرفع رقم 1", to: "الرفع رقم 2", toSkipped: "الرفع رقم 3", continue: "تابع إلى الدرس", start: "ابدأ التدريب", sure: "متأكد", next: "التالي", refresh: "يحتاج إعادة تدريب", back: "العودة لإجراءاتي", review: "راجع ما تغيّر" },
+    en: { whatChanged: "What changed?", from: "Upload 1", to: "Upload 2", toSkipped: "Upload 3", continue: "Continue to the lesson", start: "Start training", sure: "I'm sure", next: "Next", refresh: "Needs a refresher", back: "Back to my procedures", review: "Review what changed" },
   } as const;
   const CASES = [
     { doc: "Arabic courier document", spec: COURIER, shown: [CW02_V1, CW02_V2], hidden: [CW01, CW04], learners: { ar: "khalid@hungerlearn.test", en: "haya@hungerlearn.test" } },
@@ -301,18 +316,6 @@ test.describe("F05 what changed before the new exam (B7)", () => {
     const s = seeded.get(spec.suffix);
     if (s === undefined) throw new Error(`fixture ${spec.suffix} was not seeded`);
     return s;
-  }
-
-  async function answer(page: Page, option: string, sure: string): Promise<void> {
-    // "Next" does router.replace + router.refresh, so the question can re-render after the choice is made
-    // and lose it (the confidence buttons stay disabled). Choose and submit together until it is accepted.
-    const radio = page.getByRole("radio", { name: option });
-    const submit = page.getByRole("button", { name: sure, exact: true });
-    await expect(async () => {
-      await radio.check({ timeout: 2000 });
-      await submit.click({ timeout: 2000 });
-    }).toPass();
-    await expect(page.locator('section[aria-live="polite"]')).toBeVisible();
   }
 
   for (const c of CASES) {
@@ -371,20 +374,96 @@ test.describe("F05 what changed before the new exam (B7)", () => {
       await page.getByRole("link", { name: ui.continue }).click();
       await page.getByRole("link", { name: ui.start }).click();
 
-      await answer(page, r.spec.right, ui.sure); // practice
+      await answerMcq(page, r.spec.right, ui.sure); // practice
       await page.getByRole("button", { name: ui.next, exact: true }).click();
-      await answer(page, r.spec.wrong, ui.sure); // exam, wrong
+      await answerMcq(page, r.spec.wrong, ui.sure); // exam, wrong
       await page.goto("/learn");
       await expect(page.locator(`li a[href*="${s.procedureKey}"]`)).toContainText(ui.refresh);
 
       await page.goto(s.path); // first answer given: the flow continues, What changed stays one click away
       await expect(page.getByRole("link", { name: ui.review })).toBeVisible();
-      await answer(page, r.spec.right, ui.sure); // practice again after the failed exam
+      await answerMcq(page, r.spec.right, ui.sure); // practice again after the failed exam
       await page.getByRole("button", { name: ui.next, exact: true }).click();
-      await answer(page, r.spec.right, ui.sure); // exam, right
+      await answerMcq(page, r.spec.right, ui.sure); // exam, right
       await page.getByRole("link", { name: ui.back }).click();
       await expect(page).toHaveURL(/\/learn$/);
-      await expect(page.locator(`li a[href*="${s.procedureKey}"]`)).toContainText(ui.mastered);
+      const card = page.locator(`li a[href*="${s.procedureKey}"]`);
+      await expect(card.getByTestId("badge-earned")).toHaveCount(1);
+      await expect(card).toContainText(DICTIONARIES[r.lang].learn.badgeEarned);
+    });
+  }
+});
+
+/**
+ * F05 badges (B9): one "Badge earned" marker per mastered procedure on /learn, and the Badges count equals
+ * the number of markers. After upload 2 changes one of two passed procedures, the unchanged one keeps its
+ * badge, the changed one shows "Needs a refresher" without a badge, and passing the revised exam brings it
+ * back. Seeds a disposable database only (see e2e/b9-fixtures.ts).
+ */
+test.describe("F05 badges: one per mastered procedure, rechecked after an update (B9)", () => {
+  const BADGE_CASES = [
+    { lang: "ar", spec: COURIER, keepTitle: "بدء حساب الانتظار عند الوصول للفرع", email: EMAILS["HL-103"], learnerId: "HL-103" },
+    { lang: "en", spec: EMPLOYEE, keepTitle: "Opening a delay case", email: EMAILS["HL-205"], learnerId: "HL-205" },
+  ] as const;
+  let fixtures: B9Fixtures | undefined;
+  test.beforeAll(() => { fixtures = new B9Fixtures(); });
+  test.afterAll(async () => { await fixtures?.cleanup(); });
+
+  /** The Badges number on /learn equals the markers shown (both re-read until they agree); returns that number. */
+  async function badgeTotal(page: Page): Promise<number> {
+    let markers = -1;
+    await expect(async () => {
+      markers = await page.getByTestId("badge-earned").count();
+      await expect(page.getByTestId("badge-count")).toHaveText(new RegExp(`^${markers}/\\d+$`), { timeout: 1000 });
+    }).toPass();
+    return markers;
+  }
+
+  async function shot(page: Page, name: string): Promise<void> {
+    const dirOut = process.env.VERIFY_DIR;
+    await expect(page.locator('[aria-busy="true"]').filter({ visible: true })).toHaveCount(0);
+    if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F05-badges-${name}.png`), fullPage: true });
+  }
+
+  for (const c of BADGE_CASES) {
+    row(`badges: one per mastered procedure; the unchanged one stays, the changed one comes back after the revised exam (${c.lang} UI, ${c.spec.language} document)`, async (page) => {
+      test.slow(); // three /learn visits and a full re-check
+      if (fixtures === undefined) throw new Error("B9 fixtures were not created");
+      const t = DICTIONARIES[c.lang];
+      const s = await fixtures.seed(c.spec, c.keepTitle, c.learnerId);
+      const changed = page.locator(`li a[href$="/${s.changed}"]`);
+      const unchanged = page.locator(`li a[href$="/${s.unchanged}"]`);
+
+      await useLanguage(page, c.lang);
+      await signIn(page, c.email);
+      await expect(page).toHaveURL(/\/learn$/);
+      for (const card of [changed, unchanged]) {
+        await expect(card.getByTestId("badge-earned")).toHaveCount(1);
+        await expect(card).toContainText(t.learn.badgeEarned);
+      }
+      const before = await badgeTotal(page);
+      expect(before).toBeGreaterThanOrEqual(2);
+      await shot(page, `1-both-passed-${c.lang}`);
+
+      await fixtures.upload(c.spec, c.keepTitle, s);
+      await page.reload();
+      await expect(unchanged.getByTestId("badge-earned")).toHaveCount(1);
+      await expect(changed.getByTestId("badge-earned")).toHaveCount(0);
+      await expect(changed).toContainText(t.labels.mastery.needs_refresh);
+      expect(await badgeTotal(page)).toBe(before - 1);
+      await shot(page, `2-after-update-${c.lang}`);
+
+      await page.goto(s.changedPath);
+      await page.getByRole("link", { name: t.learn.changes.continueToLesson }).click();
+      await page.getByRole("link", { name: t.screen.startTraining }).click();
+      await answerMcq(page, c.spec.right, t.screen.sure); // practice
+      await page.getByRole("button", { name: t.screen.next, exact: true }).click();
+      await answerMcq(page, c.spec.right, t.screen.sure); // revised exam
+      await page.getByRole("link", { name: t.screen.backToProcedures }).click();
+      await expect(page).toHaveURL(/\/learn$/);
+      for (const card of [changed, unchanged]) await expect(card.getByTestId("badge-earned")).toHaveCount(1);
+      expect(await badgeTotal(page)).toBe(before);
+      await shot(page, `3-revised-exam-passed-${c.lang}`);
     });
   }
 });

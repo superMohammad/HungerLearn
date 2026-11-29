@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, composeScreen, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { badgesFor, composeQuestion, composeScreen, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
@@ -361,6 +361,19 @@ test("levels: beginner → certified → expert", () => {
   assert.equal(levelFor(0, 3), "beginner");
   assert.equal(levelFor(1, 3), "certified");
   assert.equal(levelFor(3, 3), "expert");
+});
+
+test("badgesFor: one badge per mastered procedure, none while in training or needing a refresher", () => {
+  const progress = [
+    { procedureKey: "a", state: "mastered" as const },
+    { procedureKey: "b", state: "needs_refresh" as const },
+    { procedureKey: "c", state: "in_progress" as const },
+    { procedureKey: "d", state: "not_started" as const },
+    { procedureKey: "e", state: "mastered" as const },
+  ];
+  assert.deepEqual(badgesFor(progress).map((p) => p.procedureKey), ["a", "e"]);
+  assert.equal(badgesFor(progress)[0], progress[0], "the same objects, not copies");
+  assert.deepEqual(badgesFor([]), []);
 });
 
 test("checkReadonlySql allows one SELECT on readiness_v only", () => {

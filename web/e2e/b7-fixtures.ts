@@ -23,7 +23,7 @@ export const ED04 = "Before signing out, copy each open Delay case ID into the s
 
 type Clause = { stable_id: string; status: string; old: string | null; new: string | null; reasons: string[] };
 /** `hops[i]` is the comparison from upload v(i+1) to v(i+2); the last upload is current. */
-type Spec = {
+export type Spec = {
   suffix: string; role: "courier" | "employee"; language: "ar" | "en"; title: string; procedureTitle: string;
   stableIds: string[]; hops: Clause[][]; right: string; wrong: string; cited: string; cites: string;
 };
@@ -88,6 +88,13 @@ function mcq(right: string, wrong: string, prompt: string) {
   };
 }
 
+/** docproc owns `comparisons` (-/docproc/src/docproc/storage/schema_postgres.sql); CI's web job has no docproc. */
+export async function ensureComparisons(db: postgres.Sql): Promise<void> {
+  await db`CREATE TABLE IF NOT EXISTS comparisons (
+             document_id TEXT NOT NULL, new_version_id TEXT NOT NULL, old_version_id TEXT, complete BOOLEAN NOT NULL,
+             report JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (document_id, new_version_id))`;
+}
+
 export class B7Fixtures {
   private readonly db: postgres.Sql;
   private readonly run = randomUUID().slice(0, 8);
@@ -109,10 +116,7 @@ export class B7Fixtures {
     this.documents.push(documentId);
     const versions = Array.from({ length: spec.hops.length + 1 }, (_, i) => `v${i + 1}`);
     const current = versions.at(-1) as string;
-    // docproc owns `comparisons` (-/docproc/src/docproc/storage/schema_postgres.sql); CI's web job has no docproc.
-    await db`CREATE TABLE IF NOT EXISTS comparisons (
-               document_id TEXT NOT NULL, new_version_id TEXT NOT NULL, old_version_id TEXT, complete BOOLEAN NOT NULL,
-               report JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (document_id, new_version_id))`;
+    await ensureComparisons(db);
     await db`INSERT INTO hl_documents (document_id, title, role, language, current_version_id)
              VALUES (${documentId}, ${spec.title}, ${spec.role}, ${spec.language}, ${current})`;
     let procedureId = "";

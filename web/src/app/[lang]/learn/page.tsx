@@ -2,8 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
-import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
-import { levelFor } from "@/lib/compose";
+import { BadgeIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
+import { badgesFor, levelFor } from "@/lib/compose";
 import { branchName } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
@@ -20,8 +20,10 @@ async function LearnerHome() {
   const [progress, sessions] = await Promise.all([learnerProgress(learner), learnerOpenSessions(learnerId)]);
   // Built from the learner's procedures at render time, so the notice follows the UI language.
   const updated = progress.filter((p) => p.state === "needs_refresh");
-  const mastered = progress.filter((p) => p.state === "mastered");
-  const level = levelFor(mastered.length, progress.length);
+  // One list for the count and the markers: a badge is a procedure whose mastery row is "mastered".
+  const badges = badgesFor(progress);
+  const earned = new Set(badges.map((b) => `${b.documentId}/${b.procedureKey}`));
+  const level = levelFor(badges.length, progress.length);
 
   return (
     <>
@@ -36,7 +38,7 @@ async function LearnerHome() {
         </div>
         <div className="rounded-3xl border border-line bg-surface p-5">
           <p className="text-sm text-ink-soft">{t.learn.badges}</p>
-          <p className="num mt-1 text-3xl font-medium" dir="ltr">{mastered.length}<span className="text-base text-ink-soft">/{progress.length}</span></p>
+          <p className="num mt-1 text-3xl font-medium" dir="ltr" data-testid="badge-count">{badges.length}<span className="text-base text-ink-soft">/{progress.length}</span></p>
         </div>
       </section>
 
@@ -88,10 +90,14 @@ async function LearnerHome() {
                 <TitleTranslation translation={p.titleTranslation} documentLanguage={p.documentLanguage} uiLanguage={lang} className="block text-sm text-ink" />
                 <span className="text-sm text-ink-soft" dir="auto">{p.documentTitle}</span>
               </span>
-              <Pill tone={p.state === "mastered" ? "brand" : p.state === "needs_refresh" ? "warn" : "neutral"}>
-                {p.state === "mastered" ? <CheckIcon /> : p.state === "needs_refresh" ? <WarnIcon /> : null}
-                {t.labels.mastery[p.state]}
-              </Pill>
+              {earned.has(`${p.documentId}/${p.procedureKey}`) ? (
+                <span data-testid="badge-earned"><Pill tone="brand"><BadgeIcon />{t.learn.badgeEarned}</Pill></span>
+              ) : (
+                <Pill tone={p.state === "needs_refresh" ? "warn" : "neutral"}>
+                  {p.state === "needs_refresh" ? <WarnIcon /> : null}
+                  {t.labels.mastery[p.state]}
+                </Pill>
+              )}
             </Link>
           </li>
         ))}

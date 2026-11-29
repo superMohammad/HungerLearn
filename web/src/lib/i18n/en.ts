@@ -243,6 +243,7 @@ export const en: Dict = {
     intro: "Everything here was reviewed and approved by the training team, and every question comes from your work procedures. You earn a badge for each procedure you pass.",
     level: "Level",
     badges: "Badges",
+    badgeEarned: "Badge earned",
     updatesAria: "Updates",
     whatChanged: "What changed?",
     updatedNote: "This procedure was updated. Review the changes before your next exam.",

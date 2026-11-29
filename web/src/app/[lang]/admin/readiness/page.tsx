@@ -52,10 +52,10 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
         <button type="submit" className="min-h-11 cursor-pointer rounded-xl border border-brand px-5 font-bold text-brand hover:bg-surface-2">{r.apply}</button>
       </form>
 
-      <section className="rounded-3xl bg-brand p-8 text-bg">
-        <p className="text-sm opacity-80">{r.overall}</p>
-        <p className="num mt-1 text-6xl font-medium">{rows.length === 0 ? 0 : Math.round((mastered / rows.length) * 100)}%</p>
-        <p className="mt-1 opacity-80">{r.overallOf(mastered, rows.length)}</p>
+      <section className="rounded-3xl border border-line border-t-4 border-t-accent bg-surface p-8 text-ink">
+        <p className="text-sm text-ink-soft">{r.overall}</p>
+        <p className="num mt-1 text-6xl font-medium text-brand">{rows.length === 0 ? 0 : Math.round((mastered / rows.length) * 100)}%</p>
+        <p className="mt-1 text-ink-soft">{r.overallOf(mastered, rows.length)}</p>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -8,9 +8,11 @@ import type { Dict } from "@/lib/i18n";
  */
 
 /** Expected upload failures: keys under `errors.upload`, plus the shared `errors.fields`. */
-export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "docIdFormat" | "fields";
+export type UploadErrorKey = "fileType" | "fileSize" | "fileMissing" | "processing" | "docIdFormat" | "docIdTaken" | "fields";
 /** Expected review failures: keys under `errors.review`, plus the shared `errors.fields`. */
 export type ReviewErrorKey = "status" | "flags" | "overrideReason" | "notBlocked" | "lessonEdit" | "optionCount" | "clauseMissing" | "fields";
+/** Expected document-action failures shown by ConfirmForm: a generation is already running. */
+export type ConfirmErrorKey = "generating";
 
 export const ACCEPTED_EXTENSIONS: ReadonlySet<string> = new Set([".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"]);
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -45,4 +47,9 @@ export function uploadErrorMessage(t: Dict, key: UploadErrorKey): string {
 
 export function reviewErrorMessage(t: Dict, key: ReviewErrorKey): string {
   return key === "fields" ? t.errors.fields : t.errors.review[key];
+}
+
+export function confirmErrorMessage(t: Dict, key: ConfirmErrorKey): string {
+  const messages: Record<ConfirmErrorKey, string> = { generating: t.admin.doc.generatingBusy };
+  return messages[key];
 }

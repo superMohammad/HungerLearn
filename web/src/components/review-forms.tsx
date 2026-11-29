@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, type ReactNode } from "react";
-import { approveOverrideAction, approvePackageAction, editQuestionAction, type PackageReviewState, type ReviewState } from "@/app/actions";
+import { approveOverrideAction, approvePackageAction, editQuestionAction, type PackageReviewState, type RejectState, type ReviewState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 import type { QuestionItem } from "@/lib/types";
 import { reviewErrorMessage } from "@/lib/user-messages";
@@ -75,6 +75,34 @@ export function ApprovePackageForm({ packageId }: { packageId: string }) {
       </fieldset>
       <ReviewError error={state.error} />
       {state.skipped > 0 ? <p className="mt-2 w-full rounded-2xl bg-surface-2 p-3 text-sm font-medium text-ink-soft">{r.packageSkipped(state.approved, state.skipped)}</p> : null}
+    </form>
+  );
+}
+
+const REJECT_IDLE: RejectState = { error: null, confirmed: false };
+
+/** Reject a package with a reason: an expected failure shows inline, and a one-line confirmation after success. */
+export function RejectForm({ action }: { action: (previous: RejectState, formData: FormData) => Promise<RejectState> }) {
+  const t = useDict();
+  const r = t.admin.review;
+  const [state, formAction, pending] = useActionState(action, REJECT_IDLE);
+  return (
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        startTransition(() => formAction(new FormData(form)));
+      }}
+      className="flex flex-wrap gap-2"
+    >
+      <fieldset disabled={pending} aria-busy={pending} className="contents">
+        <label className="sr-only" htmlFor="reason">{r.rejectReason}</label>
+        <input id="reason" name="reason" dir="auto" maxLength={500} placeholder={r.rejectPlaceholder} className="min-h-11 flex-1 rounded-xl border border-line bg-bg px-3" />
+        <button type="submit" className="min-h-11 cursor-pointer rounded-2xl border border-ember px-5 font-bold text-ember hover:bg-ember-bg disabled:cursor-wait disabled:opacity-70">{pending ? r.rejecting : r.reject}</button>
+      </fieldset>
+      <ReviewError error={state.error} />
+      <p aria-live="polite" className={state.confirmed ? "mt-2 w-full text-sm font-medium text-brand" : "sr-only"}>{state.confirmed ? r.rejected : ""}</p>
     </form>
   );
 }

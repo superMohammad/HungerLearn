@@ -265,11 +265,3 @@ export async function flagAffectedLearners(documentId: string, procedureKey: str
     return rows.map((r) => r.learner_id);
   });
 }
-
-export type Notification = { id: number; documentId: string; versionId: string; message: string; createdAt: Date };
-
-export async function listNotifications(learnerId: string): Promise<Notification[]> {
-  const rows = await sql()<{ id: number; document_id: string; version_id: string; message: string; created_at: Date }[]>`
-    SELECT id, document_id, version_id, message, created_at FROM notifications WHERE learner_id = ${learnerId} ORDER BY created_at DESC LIMIT 5`;
-  return rows.map((r) => ({ id: r.id, documentId: r.document_id, versionId: r.version_id, message: r.message, createdAt: r.created_at }));
-}

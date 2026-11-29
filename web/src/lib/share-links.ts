@@ -72,12 +72,12 @@ export async function sharedLessonVideoPath(token: string): Promise<string | nul
 
 export type ShareLinkState = "active" | "expired" | "revoked";
 export type ShareLinkSummary = { tokenHash: string; createdAt: Date; expiresAt: Date; views: number; state: ShareLinkState };
-export type ShareableLesson = { itemId: string; title: string; documentId: string; documentTitle: string; links: ShareLinkSummary[] };
+export type ShareableLesson = { itemId: string; title: string; documentId: string; documentTitle: string; role: Role; links: ShareLinkSummary[] };
 
 /** Every published lesson with the links made for it, newest manual first (admin page). */
 export async function listShareableLessons(): Promise<ShareableLesson[]> {
-  const lessons = await sql()<{ id: string; title: string; document_id: string; doc_title: string }[]>`
-    SELECT i.id, i.payload->>'title' AS title, d.document_id, d.title AS doc_title
+  const lessons = await sql()<{ id: string; title: string; document_id: string; doc_title: string; role: Role }[]>`
+    SELECT i.id, i.payload->>'title' AS title, d.document_id, d.title AS doc_title, d.role
     FROM training_items i JOIN hl_documents d ON d.document_id = i.document_id
     WHERE i.kind = 'lesson' AND i.status = 'published'
     ORDER BY d.created_at DESC, i.procedure_key`;
@@ -90,6 +90,7 @@ export async function listShareableLessons(): Promise<ShareableLesson[]> {
     title: l.title,
     documentId: l.document_id,
     documentTitle: l.doc_title,
+    role: l.role,
     links: links.filter((k) => k.item_id === l.id).map((k) => ({
       tokenHash: k.token_hash,
       createdAt: k.created_at,

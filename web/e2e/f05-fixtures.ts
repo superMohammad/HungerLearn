@@ -110,6 +110,8 @@ export async function removeFixtures(created: Fixtures | undefined): Promise<voi
     await sql.begin(async (tx) => {
       // Training sessions opened on the fixture documents (F09) go first: they reference the documents.
       await tx`DELETE FROM training_sessions WHERE document_id = ANY(${created.documentIds}::text[])`;
+      // Share links to fixture lessons (F10) reference the items.
+      await tx`DELETE FROM share_links WHERE item_id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM lesson_videos WHERE item_id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM training_items WHERE id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM training_packages WHERE id = ANY(${created.packageIds}::uuid[])`;

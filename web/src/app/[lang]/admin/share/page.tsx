@@ -22,7 +22,7 @@ async function ShareContent() {
         <li key={lesson.itemId} className="grid gap-4 rounded-3xl border border-line bg-surface p-5 lg:grid-cols-[1fr_1fr]">
           <div className="grid content-start gap-3">
             <div>
-              <p className="text-xs font-semibold text-ink-soft" dir="auto">{lesson.documentTitle}</p>
+              <p className="text-xs font-semibold text-ink-soft">{t.labels.roleShort[lesson.role]} · <bdi>{lesson.documentTitle}</bdi></p>
               <h2 className="text-lg font-bold" dir="auto">{lesson.title}</h2>
             </div>
             <CreateShareLinkForm itemId={lesson.itemId} />

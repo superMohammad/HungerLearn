@@ -41,7 +41,9 @@ No grants change for `hl_readonly`. `readiness_v` is not touched (W7b, the `conf
 - An admin creates a link for one **published lesson**. The URL `/s/<token>` shows only that lesson (title, key points, video, cited clause quote).
 - The page shows no learner data, no other items and no navigation into the app.
 - Links expire (default 7 days, max 30) and can be revoked.
-- The share page sets `noindex`, `no-referrer` and `Cache-Control: private, no-store`.
+- The share page sets `noindex`, `no-referrer` and `Cache-Control: private, no-store` (`proxy.ts` for `/s/…`, the video route itself). Next answers a dynamic page with `Cache-Control: no-store`, which is stricter, and the e2e asserts `no-store`.
+- Admins create and revoke links on `/admin/share`, which lists every published lesson with its links (state, expiry, views, hash prefix). Lifetimes are 1, 7 (default) or 30 days.
+- A refused token shows the same not-found page for every reason. The page streams, so its HTTP status is 200 with a `noindex` robots tag; nothing of the lesson is sent, and the video route answers 404.
 
 **3. Team knowledge base (PR 3)**
 - On a procedure's learner page, a learner can ask a question or post a tip.

@@ -528,3 +528,65 @@ test.describe("F09 live training session: open, join with the code, live board, 
     });
   }
 });
+
+test.describe("F10 share a lesson by link: create, open without an account, revoke", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`an admin shares a published lesson; a visitor without an account sees only that lesson; revoking ends it (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F10 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      // The courier lesson is the first fixture item (f05-fixtures creates the lesson before the questions).
+      const lessonId = fixtures.itemIds[0];
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      await page.goto("/admin/share");
+      const card = page.locator("li").filter({ has: page.locator(`input[name="itemId"][value="${lessonId}"]`) });
+      await card.locator('select[name="days"]').selectOption("1");
+      await card.locator('button[type="submit"]').click();
+      const urlBox = card.locator("input[data-share-url]");
+      await expect(urlBox).toBeVisible();
+      const shareUrl = await urlBox.inputValue();
+      expect(shareUrl).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);
+
+      const visitorContext = await page.context().browser()?.newContext({ baseURL: new URL(shareUrl).origin, locale: "ar-SA" });
+      if (visitorContext === undefined) throw new Error("no browser for the visitor context");
+      const visitor = await visitorContext.newPage();
+      await useLanguage(visitor, lang);
+      const response = await visitor.goto(shareUrl);
+      const headers = response?.headers() ?? {};
+      // proxy.ts asks for "private, no-store"; Next answers a dynamic page with "no-store" alone, which is stricter.
+      expect(headers["cache-control"]).toContain("no-store");
+      expect(headers["referrer-policy"]).toBe("no-referrer");
+      expect(headers["x-robots-tag"]).toContain("noindex");
+      await expect(visitor.getByRole("heading", { level: 1 })).toHaveText("التعامل مع تأخر الطلب");
+      await expect(visitor.getByText(t.share.page.fromProcedure)).toBeVisible();
+      await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+      // Nothing leads into the app: no link at all, and no learner data.
+      await expect(visitor.locator("a")).toHaveCount(0);
+      await expect(visitor.locator("video")).toHaveAttribute("src", /\/api\/share\/[A-Za-z0-9_-]{43}\/video$/);
+      await visitor.screenshot({ path: test.info().outputPath(`shared-lesson-${lang}.png`), fullPage: true });
+
+      await page.reload();
+      // The card also lists links from earlier runs (revoked); this run's link is the only active one.
+      const active = card.locator("ul li").filter({ hasText: t.share.state.active });
+      await expect(active).toHaveCount(1);
+      await expect(active.getByText(t.share.views(1))).toBeVisible();
+      await active.getByRole("button", { name: t.share.revoke }).click();
+      await expect(card.locator("ul li").filter({ hasText: t.share.state.active })).toHaveCount(0);
+
+      await visitor.goto(shareUrl);
+      await expect(visitor.getByText(t.errors.notFound)).toBeVisible();
+      await expect(visitor.getByRole("heading", { level: 1 })).toHaveCount(0);
+      const video = await visitor.request.get(`${new URL(shareUrl).pathname.replace("/s/", "/api/share/")}/video`);
+      expect(video.status()).toBe(404);
+      const garbage = await visitor.request.get("/api/share/not-a-token/video");
+      expect(garbage.status()).toBe(404);
+      await visitorContext.close();
+    });
+  }
+});

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { goldClauses, loadDevOriginals, scoreProcedure, summarize, type ProcedureOutcome } from "./generation-eval";
+import { goldClauses, loadDevOriginals, meanCi, scoreProcedure, summarize, type ProcedureOutcome } from "./generation-eval";
+import { canPublishWithFlags } from "./publication-rules";
 import { groupBySection } from "./procedures";
 import type { Clause, LessonPayload, QuestionPayload } from "./types";
 
@@ -96,11 +97,42 @@ test("a verified item that fails the exact check is a silent failure", () => {
 
 test("a flagged draft counts as publishable with a failed check exactly when the app's rule lets it publish", () => {
   const flagged = outcome([question("ثلاثين دقيقة", ["quote_not_found"])]);
-  const today = summarize([scoreProcedure(flagged, PUBLISH_ALL)]);
-  assert.equal(today.publishable_with_failed_check, 1);
-  assert.equal(today.silent_failures, 0, "a flagged item is visible to the trainer, so it is not silent");
-  const gated = summarize([scoreProcedure(flagged, (flags) => flags.length === 0)]);
-  assert.equal(gated.publishable_with_failed_check, 0);
+  const permissive = summarize([scoreProcedure(flagged, PUBLISH_ALL)]);
+  assert.equal(permissive.publishable_with_failed_check, 1);
+  assert.equal(permissive.silent_failures, 0, "a flagged item is visible to the trainer, so it is not silent");
+  const gated = summarize([scoreProcedure(flagged, canPublishWithFlags)]);
+  assert.equal(gated.publishable_with_failed_check, 0, "quote_not_found is a blocking flag under the app's rule");
+});
+
+test("the number flag is advisory (publishable) while quote_too_short blocks, and both are counted", () => {
+  const items = outcome([
+    question("أرسل بلاغ «تأخر الاستلام»", ["number_not_in_source"]),
+    question("أرسل بلاغ «تأخر الاستلام»", ["quote_too_short"]),
+  ]);
+  const s = summarize([scoreProcedure(items, canPublishWithFlags)]);
+  assert.deepEqual(s.failed_check_counts, { number_not_in_source: 1, quote_too_short: 1 });
+  assert.equal(s.publishable_with_failed_check, 0, "quote_too_short blocks; the advisory number flag is counted apart");
+  assert.equal(s.publishable_with_advisory_flag, 1, "the number-not-in-source item's only flag is advisory");
+});
+
+test("an item whose only flags are advisory counts as publishable-with-advisory-flag, not as a failed check", () => {
+  const s = summarize([scoreProcedure(outcome([question("أرسل بلاغ «تأخر الاستلام»", ["missing_misconception"])]), canPublishWithFlags)]);
+  assert.equal(s.publishable_with_advisory_flag, 1);
+  assert.equal(s.publishable_with_failed_check, 0);
+});
+
+test("an eval-only citation failure the rule still publishes counts as publishable-with-failed-check, not advisory", () => {
+  // The quote prints 15, the clause ١٥: it passes the app's check (no flag) but fails the exact check.
+  const s = summarize([scoreProcedure(outcome([question("بعد 15 دقيقة من تسجيل الوصول", [])]), canPublishWithFlags)]);
+  assert.equal(s.publishable_with_failed_check, 1);
+  assert.equal(s.publishable_with_advisory_flag, 0);
+});
+
+test("a one-word quote present in the clause is not an exact citation (the same 3-word minimum as quoteInClause)", () => {
+  const clause: Clause = { ...CW02, quote: "استلم الطلب من الفرع." };
+  const [item] = scoreProcedure({ ...outcome([question("استلم", [])]), clauses: [clause, CW03] }, canPublishWithFlags).items;
+  assert.equal(item.citations[0].normalized, false, "quoteInClause refuses a one-word quote");
+  assert.equal(item.citations[0].exact, false, "exactInClause uses the same 3-word minimum");
 });
 
 test("a clean item that passes every check is neither a failure nor counted as publishable-with-failure", () => {
@@ -254,4 +286,41 @@ test("gold clauses carry only source text; v3's several clauses per section grou
   const v3 = docs.find((d) => d.documentId === "courier-pickup-wait-v3");
   assert.equal(v3?.generation, "v3");
   assert.equal(goldClauses([{ clause_id: "X-1", quote: "q", locator: { section: "القسم ٦: عند الوصول" } }])[0].clauseNumber, "٦");
+});
+
+// ---------------------------------------------------------------- meanCi (repeated runs)
+
+test("meanCi of a single run has half-width 0 and says so", () => {
+  const ci = meanCi([0.8]);
+  assert.equal(ci.n, 1);
+  assert.equal(ci.mean, 0.8);
+  assert.equal(ci.halfWidth, 0);
+  assert.match(ci.note ?? "", /single run/);
+});
+
+test("meanCi of five runs uses the t-distribution (df 4) for the 95% half-width", () => {
+  const ci = meanCi([1, 2, 3, 4, 5]);
+  assert.equal(ci.n, 5);
+  assert.equal(ci.mean, 3);
+  // s = sqrt(2.5), t(df4) = 2.776, half-width = 2.776 * sqrt(2.5) / sqrt(5) ≈ 1.9629
+  assert.ok(Math.abs(ci.halfWidth - 1.9629) < 0.001, `half-width ${ci.halfWidth}`);
+  assert.equal(ci.note, null);
+});
+
+test("meanCi of two runs uses the large t critical value (df 1 = 12.706)", () => {
+  const ci = meanCi([0, 10]);
+  assert.equal(ci.mean, 5);
+  // s = sqrt(50), half-width = 12.706 * sqrt(50) / sqrt(2) = 12.706 * 5 = 63.53
+  assert.ok(Math.abs(ci.halfWidth - 63.53) < 0.01, `half-width ${ci.halfWidth}`);
+});
+
+test("meanCi of identical values has half-width 0 (no variance) without the single-run note", () => {
+  const ci = meanCi([3, 3, 3, 3, 3]);
+  assert.equal(ci.mean, 3);
+  assert.equal(ci.halfWidth, 0);
+  assert.equal(ci.note, null);
+});
+
+test("meanCi refuses an empty list instead of returning NaN", () => {
+  assert.throws(() => meanCi([]), /at least one value/);
 });

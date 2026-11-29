@@ -168,6 +168,8 @@ CREATE TABLE IF NOT EXISTS ai_calls (
 
 -- Read-only surface for "ask in plain Arabic" (LLM text-to-SQL): one row per learner ×
 -- procedure that has published training for the learner's role in the current version.
+-- Superseded by 010_confident_wrong_per_version.sql (db:migrate runs it later): change the view only in the latest
+-- migration that defines it, keeping the same columns, order and types.
 CREATE OR REPLACE VIEW readiness_v AS
 SELECT l.learner_id, l.name, l.role, l.branch,
        p.document_id, p.procedure_key, p.title AS procedure_title,

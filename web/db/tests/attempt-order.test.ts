@@ -82,6 +82,12 @@ after(async () => {
 
 const DOC = "courier-pickup-wait", VERSION = "v1";
 
+/** An answerable mcq: masteryState only counts exam items a learner can be shown (#38). */
+const MCQ = {
+  format: "mcq", prompt: "متى ترسل بلاغ التأخر؟", scene: null, time_limit_seconds: null, feedback: "f", confidence_tap: true, correct_order: [],
+  options: [{ text: "بعد 10 دقائق", correct: true, misconception: null }, { text: "بعد ساعة", correct: false, misconception: null }],
+};
+
 /** One published mcq exam item for a fresh procedure and learner, plus a shared created_at for the attempts. */
 async function fixture(procedureKey: string, learnerId: string): Promise<{ itemId: string; insert: (correct: boolean, id?: number) => Promise<string> }> {
   const t = testDb();
@@ -95,7 +101,7 @@ async function fixture(procedureKey: string, learnerId: string): Promise<{ itemI
     VALUES (${proc.id}, ${DOC}, ${VERSION}, ${procedureKey}, 'courier', 'ar', 'ok', '[]', '[]', '[]') RETURNING id`;
   const [item] = await t<{ id: string }[]>`
     INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote, payload, status)
-    VALUES (${pkg.id}, ${DOC}, ${VERSION}, ${procedureKey}, 'courier', 'exam', 1, 'CW-02', 'q', '{"format":"mcq"}'::jsonb, 'published') RETURNING id`;
+    VALUES (${pkg.id}, ${DOC}, ${VERSION}, ${procedureKey}, 'courier', 'exam', 1, 'CW-02', 'q', ${t.json(MCQ as never)}, 'published') RETURNING id`;
   await t`INSERT INTO learners (learner_id, name, role, branch, language, device) VALUES (${learnerId}, ${learnerId}, 'courier', 'riyadh', 'ar', 'phone')`;
   const [{ at }] = await t<{ at: Date }[]>`SELECT now() AS at`;
   const insert = async (correct: boolean, id?: number): Promise<string> => {

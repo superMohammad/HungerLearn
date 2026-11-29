@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costUsd, parseLlmPrices } from "./prices";
+import { costUsd, parseLlmPrices, requireModelPrice } from "./prices";
 
 const GEMMA = "gemma4:latest";
 
@@ -46,4 +46,14 @@ test("costUsd multiplies tokens by the per-million price", () => {
 test("costUsd names a model that has no configured price instead of guessing", () => {
   const prices = parseLlmPrices('{"m":{"input":0,"output":0}}', "m");
   assert.throws(() => costUsd(prices, "gpt-unknown", 10, 10), /No price for model "gpt-unknown" in LLM_PRICES_USD_PER_MTOK/);
+});
+
+test("requireModelPrice passes when the judge model has a price", () => {
+  const prices = parseLlmPrices('{"gemma4:latest":{"input":0,"output":0},"judge-model":{"input":0.1,"output":0.4}}', GEMMA);
+  assert.doesNotThrow(() => requireModelPrice(prices, "judge-model", "LLM_JUDGE_MODEL"));
+});
+
+test("requireModelPrice names the judge variable when the judge model has no price", () => {
+  const prices = parseLlmPrices('{"gemma4:latest":{"input":0,"output":0}}', GEMMA);
+  assert.throws(() => requireModelPrice(prices, "judge-model", "LLM_JUDGE_MODEL"), /no price for model "judge-model" \(LLM_JUDGE_MODEL\)/);
 });

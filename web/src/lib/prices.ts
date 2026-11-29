@@ -26,8 +26,13 @@ export function parseLlmPrices(raw: string, configuredModel: string): LlmPrices 
     throw new Error(`${VARIABLE} is invalid (expected {"<model>":{"input":<USD/Mtok>,"output":<USD/Mtok>}}): ${problems}`);
   }
   const prices = new Map(Object.entries(parsed.data));
-  if (!prices.has(configuredModel)) throw new Error(`${VARIABLE} has no price for model "${configuredModel}" (LLM_MODEL)`);
+  requireModelPrice(prices, configuredModel, "LLM_MODEL");
   return prices;
+}
+
+/** Fails with a named error when a configured model (LLM_MODEL or LLM_JUDGE_MODEL) has no price. */
+export function requireModelPrice(prices: LlmPrices, model: string, envVar: string): void {
+  if (!prices.has(model)) throw new Error(`${VARIABLE} has no price for model "${model}" (${envVar})`);
 }
 
 /** Cost of one call in USD, computed when read so a corrected price fixes every report. */

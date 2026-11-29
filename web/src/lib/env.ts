@@ -1,5 +1,6 @@
 import "server-only";
-import { parseLlmPrices, type LlmPrices } from "@/lib/prices";
+import { resolveJudgeEndpoint, type LlmEndpoint } from "@/lib/llm-endpoints";
+import { parseLlmPrices, requireModelPrice, type LlmPrices } from "@/lib/prices";
 
 /** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
 export type ServerEnv = {
@@ -10,8 +11,10 @@ export type ServerEnv = {
   llmApiKey: string;
   /** Sent as `reasoning_effort`: "high" turns Gemma 4 thinking on, "none" turns it off. */
   llmReasoningEffort: string;
-  /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel. */
+  /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel and the judge model when it differs. */
   llmPrices: LlmPrices;
+  /** The judge's endpoint (LLM_JUDGE_*); equals the generator's when LLM_JUDGE_MODEL is unset. */
+  judgeEndpoint: LlmEndpoint;
   docprocDir: string;
   docprocBin: string;
   mediaDir: string;
@@ -32,16 +35,31 @@ function required(name: string): string {
   return value;
 }
 
+/** An optional variable; unset or empty is null (the judge overrides default to the generator). */
+function optional(name: string): string | null {
+  const value = process.env[name];
+  return value === undefined || value === "" ? null : value;
+}
+
 export function serverEnv(): ServerEnv {
   const llmModel = required("LLM_MODEL");
+  const llmBaseUrl = required("LLM_BASE_URL");
+  const llmApiKey = required("LLM_API_KEY");
+  const llmPrices = parseLlmPrices(required("LLM_PRICES_USD_PER_MTOK"), llmModel);
+  const judgeEndpoint = resolveJudgeEndpoint(
+    { baseUrl: llmBaseUrl, model: llmModel, apiKey: llmApiKey },
+    { model: optional("LLM_JUDGE_MODEL"), baseUrl: optional("LLM_JUDGE_BASE_URL"), apiKey: optional("LLM_JUDGE_API_KEY") },
+  );
+  if (judgeEndpoint.model !== llmModel) requireModelPrice(llmPrices, judgeEndpoint.model, "LLM_JUDGE_MODEL");
   return {
     databaseUrl: required("DATABASE_URL"),
     readonlyDatabaseUrl: required("READONLY_DATABASE_URL"),
-    llmBaseUrl: required("LLM_BASE_URL"),
+    llmBaseUrl,
     llmModel,
-    llmApiKey: required("LLM_API_KEY"),
+    llmApiKey,
     llmReasoningEffort: required("LLM_REASONING_EFFORT"),
-    llmPrices: parseLlmPrices(required("LLM_PRICES_USD_PER_MTOK"), llmModel),
+    llmPrices,
+    judgeEndpoint,
     docprocDir: required("DOCPROC_DIR"),
     docprocBin: required("DOCPROC_BIN"),
     mediaDir: required("MEDIA_DIR"),

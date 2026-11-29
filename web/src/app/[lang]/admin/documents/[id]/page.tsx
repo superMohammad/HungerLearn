@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { generateAllAction, generateProcedureAction, publishAction } from "@/app/actions";
+import { generateAllAction, generateProcedureAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ensureAdmin } from "@/components/guard";
+import { PublishForm } from "@/components/publish-form";
 import { Card, CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
@@ -14,6 +15,7 @@ import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems
 import type { Dict } from "@/lib/i18n";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
+import { promotedFeedback } from "@/lib/knowledge";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 import { flagLabel, isKnownFlag } from "@/lib/user-messages";
@@ -63,7 +65,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   await ensureAdmin();
   const [doc, t, lang] = await Promise.all([getDocument(documentId), getDict(), getLang()]);
   const d = t.admin.doc;
-  const [versions, jobs] = await Promise.all([listVersions(documentId), listJobs(documentId)]);
+  const [versions, jobs, feedback] = await Promise.all([listVersions(documentId), listJobs(documentId), promotedFeedback(documentId)]);
   const running = jobs.some((j) => j.status === "running");
   const versionId = doc.currentVersionId ?? versions.at(-1)?.versionId ?? null;
   const [clauses, procedures, packages, items, report] =
@@ -84,7 +86,6 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const stage = pipelineStage(jobs, versionId, procedures.length, packages.size, awaitingReview);
   const missingPackage = procedures.filter((p) => !packages.has(p.id)).length;
   const showGenerateAll = versionId !== null && missingPackage > 0 && !running;
-  const publish = versionId === null ? null : publishAction.bind(null, documentId, versionId);
   const isV2 = report !== null && report.old_version_id !== null;
 
   return (
@@ -132,17 +133,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
           <p className="mt-1 text-sm text-ink-soft">
             {d.approvedWaiting}<span className="num text-ink">{approved}</span>{d.onlyPublished}
           </p>
-          {publish !== null ? (
-            <ConfirmForm
-              action={publish}
-              className="mt-3"
-              buttonClassName="min-h-11 w-full cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50"
-              label={d.publish(approved)}
-              pendingLabel={d.publishing}
-              confirmation={d.published}
-              disabled={approved === 0}
-            />
-          ) : null}
+          {versionId !== null ? <PublishForm documentId={documentId} versionId={versionId} approved={approved} /> : null}
           <NewVersionForm key={versions.length} documentId={documentId} running={running} nextUploadNumber={versions.length + 1} />
         </Card>
       </div>
@@ -271,6 +262,21 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
           );
         })}
       </ol>
+      {feedback.length > 0 ? (
+        <section className="mt-8 rounded-3xl border border-line border-t-4 border-t-accent bg-surface p-5" aria-labelledby="next-version-feedback">
+          <h2 id="next-version-feedback" className="text-lg font-bold">{t.knowledge.feedback.title}</h2>
+          <p className="mb-3 text-sm text-ink-soft">{t.knowledge.feedback.intro}</p>
+          <ul className="grid gap-3">
+            {feedback.map((f) => (
+              <li key={f.answerId} className="rounded-2xl bg-surface-2 p-4">
+                <p className="text-xs font-semibold text-ink-soft"><bdi>{procedures.find((p) => p.procedureKey === f.procedureKey)?.title ?? f.procedureKey}</bdi></p>
+                <p className="mt-1"><span className="font-semibold">{t.knowledge.feedback.question}: </span><span dir="auto">{f.question}</span></p>
+                <p className="mt-1"><span className="font-semibold">{t.knowledge.feedback.answer}: </span><span dir="auto">{f.answer}</span></p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }

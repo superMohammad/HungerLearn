@@ -166,10 +166,13 @@ export class B7Fixtures {
         await tx`DELETE FROM attempts WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM mastery WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM notifications WHERE document_id IN ${tx(docs)}`;
+        await tx`DELETE FROM share_links WHERE item_id IN (SELECT id FROM training_items WHERE document_id IN ${tx(docs)})`;
         await tx`DELETE FROM training_items WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM training_packages WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM procedures WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM comparisons WHERE document_id IN ${tx(docs)}`;
+        await tx`DELETE FROM kb_posts WHERE document_id IN ${tx(docs)} AND parent_id IS NOT NULL`;
+        await tx`DELETE FROM kb_posts WHERE document_id IN ${tx(docs)}`;
         await tx`DELETE FROM hl_documents WHERE document_id IN ${tx(docs)}`;
       });
     }

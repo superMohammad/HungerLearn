@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, composeScreen, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { composeQuestion, composeScreen, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
-import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps } from "./question-rules";
+import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
-import { joinOptionTexts, joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
+import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -32,6 +32,73 @@ test("quoteInClause accepts exact sub-quotes and rejects invented ones", () => {
   const clause = "إذا بقي الطلب قيد التجهيز بعد ١٠ دقائق من تسجيل الوصول، أرسل بلاغ «تأخر الاستلام».";
   assert.ok(quoteInClause("بعد 10 دقائق من تسجيل الوصول", clause));
   assert.ok(!quoteInClause("بعد 15 دقيقة من تسجيل الوصول", clause));
+});
+
+test("quoteTooShort: a quote needs at least three words; quoteInClause refuses a one-word quote even when present", () => {
+  assert.ok(quoteTooShort(""));
+  assert.ok(quoteTooShort("استلم"));
+  assert.ok(quoteTooShort("استلم الطلب"));
+  assert.ok(!quoteTooShort("استلم الطلب من"));
+  assert.ok(!quoteTooShort("بعد ١٠ دقائق"));
+  const clause = "استلم الطلب من الفرع ثم سلّمه للعميل.";
+  assert.ok(!quoteInClause("استلم", clause), "a one-word quote is too short even though it is in the clause");
+  assert.ok(quoteInClause("استلم الطلب من", clause));
+});
+
+test("numbersInText folds Arabic-Indic digits and reads integers, decimals and times, but skips letter-digit tokens", () => {
+  assert.deepEqual(numbersInText("بعد ١٥ دقيقة"), ["15"]);
+  assert.deepEqual(numbersInText("المبلغ 10.5 ريال"), ["10.5"]);
+  assert.deepEqual(numbersInText("الساعة 10:30"), ["10:30"]);
+  assert.deepEqual(numbersInText("١٠:٣٠"), ["10:30"]);
+  assert.deepEqual(numbersInText("البند B7 والقسم CW02"), [], "digits inside letter-digit tokens are not numbers");
+  assert.deepEqual(numbersInText("انتظر 15 ثم 15"), ["15", "15"], "every occurrence is listed");
+});
+
+test("numbersNotInSource lists the item's numbers missing from the source, once each, after folding digits", () => {
+  assert.deepEqual(numbersNotInSource("انتظر 30 دقيقة", "انتظر ١٥ دقيقة"), ["30"]);
+  assert.deepEqual(numbersNotInSource("انتظر ١٥ دقيقة", "انتظر 15 دقيقة"), [], "folding digits makes them match");
+  assert.deepEqual(numbersNotInSource("الساعة 10:30", "الساعة ١٠:٣٠"), []);
+  assert.deepEqual(numbersNotInSource("انتظر 15 ثم 15 دقيقة", "انتظر ١٠ دقائق"), ["15"], "a duplicated missing number is listed once");
+  assert.deepEqual(numbersNotInSource("150 ريال", "15 ريال"), ["150"], "15 does not stand in for 150");
+  assert.deepEqual(numbersNotInSource("البند CW02", "البند CW01"), [], "letter-digit tokens are ignored on both sides");
+});
+
+test("numbersInText skips list markers (1. / 2) / #3) but keeps decimals and times", () => {
+  assert.deepEqual(numbersInText("1. Request status"), []);
+  assert.deepEqual(numbersInText("2) Wait"), []);
+  assert.deepEqual(numbersInText("#3"), []);
+  assert.deepEqual(numbersInText("1. Request status\n  2) Wait\n#3"), []);
+  assert.deepEqual(numbersInText("Wait 10."), ["10"], "a number ending a sentence is not a list marker");
+  assert.deepEqual(numbersInText("(within 10)"), ["10"], "a number closing a parenthesis is not a list marker");
+  assert.deepEqual(numbersInText("انتظر ١٠."), ["10"]);
+  assert.deepEqual(numbersInText("1."), [], "a trailing dot at end of text is a list marker");
+  assert.deepEqual(numbersInText("1. Wait 15 minutes"), ["15"], "the real number after a list marker is kept");
+  assert.deepEqual(numbersInText("10.5"), ["10.5"], "a decimal is not a list marker");
+  assert.deepEqual(numbersInText("10:30"), ["10:30"], "a time is not a list marker");
+});
+
+test("numbersInText known limits: a number glued to an Arabic letter is skipped; a comma splits runs; . and : differ", () => {
+  assert.deepEqual(numbersInText("و15"), [], "known limit: و15 reads as a letter-digit token and is skipped");
+  assert.deepEqual(numbersInText("1,000"), ["1", "000"], "a comma is not a decimal separator; the two runs are read apart");
+  assert.deepEqual(numbersInText("10.30"), ["10.30"]);
+  assert.deepEqual(numbersInText("10:30"), ["10:30"]);
+  assert.deepEqual(numbersNotInSource("10.30", "10:30"), ["10.30"], "a decimal and a time are different numbers");
+});
+
+test("questionRuleText checks only the rule the question teaches: correct options, order and feedback, not distractors or scene", () => {
+  const payload = question({
+    scene: "You waited 12 minutes.",
+    prompt: "What do you do after 12 minutes?",
+    options: [
+      { text: "wait 15 minutes", correct: true, misconception: null },
+      { text: "wait 5 minutes", correct: false, misconception: "thinks it is shorter" },
+    ],
+    feedback: "The clause sets the wait.",
+  });
+  const ruleText = questionRuleText(payload);
+  assert.ok(!ruleText.includes("wait 5 minutes"), "a distractor's number is not the rule");
+  assert.ok(!ruleText.includes("12"), "scene and prompt numbers are not the rule");
+  assert.deepEqual(numbersNotInSource(ruleText, "wait 10 minutes"), ["15"], "the correct option's 15 against the clause's 10 is caught");
 });
 
 test("textDirection follows the first strong character: Arabic/Hebrew rtl, other letters ltr, digits and punctuation skipped", () => {
@@ -171,6 +238,15 @@ test("composeQuestion hides the key and falls back to the lesson when the spec i
   assert.ok(!JSON.stringify(spec).includes("correct"));
   const broken = composeQuestion(ID, "exam", question({ format: "order_steps", options: [], correct_order: ["only one"] }), LESSON);
   assert.equal(broken.kind, "lesson");
+});
+
+test("isAnswerable: an empty order question or a choice question with under two options cannot be answered (#38)", () => {
+  assert.equal(isAnswerable(ID, question({})), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["first", "second"] })), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: [] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["only one"] })), false);
+  assert.equal(isAnswerable(ID, question({ options: [{ text: "only", correct: true, misconception: null }] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "checklist", options: [] })), false);
 });
 
 const VIDEO = { url: "/api/media/v1", orientation: "portrait" as const };

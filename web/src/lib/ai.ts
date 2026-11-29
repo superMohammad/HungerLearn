@@ -4,6 +4,7 @@ import { generateText, Output } from "ai";
 import type { z } from "zod";
 import { sql } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
+import type { LlmRole } from "@/lib/llm-endpoints";
 
 const PROVIDER_NAME = "local";
 const ATTEMPTS = 3;
@@ -25,17 +26,24 @@ export type AiCallSpec<T> = {
   schema: z.ZodType<T>;
   /** Required, so the compiler catches a caller that forgets it. */
   scope: AiCallScope;
+  /**
+   * Which endpoint answers: "generator" (LLM_*) or "judge" (LLM_JUDGE_*, the generator's when unset).
+   * Every generation and judge call states it. Omitted only by readiness text-to-SQL, which is neither
+   * and always uses the generator endpoint.
+   */
+  role?: LlmRole;
 };
 
-function model() {
+function model(role: LlmRole) {
   const env = serverEnv();
+  const endpoint = role === "judge" ? env.judgeEndpoint : { baseUrl: env.llmBaseUrl, model: env.llmModel, apiKey: env.llmApiKey };
   const provider = createOpenAICompatible({
     name: PROVIDER_NAME,
-    baseURL: env.llmBaseUrl,
-    apiKey: env.llmApiKey,
+    baseURL: endpoint.baseUrl,
+    apiKey: endpoint.apiKey,
     supportsStructuredOutputs: true,
   });
-  return { languageModel: provider.chatModel(env.llmModel), modelId: env.llmModel, reasoningEffort: env.llmReasoningEffort };
+  return { languageModel: provider.chatModel(endpoint.model), modelId: endpoint.model, reasoningEffort: env.llmReasoningEffort };
 }
 
 /**
@@ -44,7 +52,7 @@ function model() {
  * retried with a warning on failure, and the last error is raised.
  */
 export async function generateStructured<T>(spec: AiCallSpec<T>): Promise<T> {
-  const { languageModel, modelId, reasoningEffort } = model();
+  const { languageModel, modelId, reasoningEffort } = model(spec.role ?? "generator");
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     const started = Date.now();

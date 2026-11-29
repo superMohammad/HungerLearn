@@ -72,11 +72,10 @@ export function lessonScreen(lesson: LessonPayload, videoUrl: string | null, por
 }
 
 /**
- * Rules turn an approved question into a screen spec. No new content is written: the spec only
- * arranges approved content. An invalid spec (e.g. an order question without steps) falls back
- * to the safe default, the lesson screen.
+ * The question screen for an approved question, or null when it cannot be shown and answered (an invalid
+ * spec, an order question with fewer than two steps, or a choice question with fewer than two options).
  */
-export function composeQuestion(itemId: string, phase: "practice" | "exam", q: QuestionPayload, fallback: ScreenSpec): ScreenSpec {
+function questionScreen(itemId: string, phase: "practice" | "exam", q: QuestionPayload): QuestionScreen | null {
   const candidate = {
     kind: "question",
     phase,
@@ -91,11 +90,29 @@ export function composeQuestion(itemId: string, phase: "practice" | "exam", q: Q
     video: null,
   };
   const parsed = ScreenSpecSchema.safeParse(candidate);
-  if (!parsed.success) return fallback;
+  if (!parsed.success || parsed.data.kind !== "question") return null;
   const s = parsed.data;
-  if (s.kind === "question" && s.format === "order_steps" && s.steps.length < 2) return fallback;
-  if (s.kind === "question" && s.format !== "order_steps" && s.options.length < 2) return fallback;
+  if (s.format === "order_steps" && s.steps.length < 2) return null;
+  if (s.format !== "order_steps" && s.options.length < 2) return null;
   return s;
+}
+
+/**
+ * Whether a published question can be shown and answered. The learner flow skips the others (#38): a
+ * learner never meets them, and mastery counts only answerable exam items, so one broken item can
+ * neither trap a learner on the lesson nor block the badge.
+ */
+export function isAnswerable(itemId: string, q: QuestionPayload): boolean {
+  return questionScreen(itemId, "practice", q) !== null;
+}
+
+/**
+ * Rules turn an approved question into a screen spec. No new content is written: the spec only
+ * arranges approved content. A question that cannot be answered (see isAnswerable) falls back to
+ * the safe default, the lesson screen; the learner flow never picks one.
+ */
+export function composeQuestion(itemId: string, phase: "practice" | "exam", q: QuestionPayload, fallback: ScreenSpec): ScreenSpec {
+  return questionScreen(itemId, phase, q) ?? fallback;
 }
 
 const PREFERRED: Partial<Record<`${Role}/${Device}`, Layout>> = {

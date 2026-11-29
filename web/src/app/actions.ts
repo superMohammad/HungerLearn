@@ -15,7 +15,7 @@ import { askReadiness, type AskResult } from "@/lib/readiness";
 import { queueLessonVideo } from "@/lib/media";
 import { getDocument, getItem, getLearner, getProcedure, hasRunningJob, insertDocument, latestPackages, listDocuments, listJobs, listProcedures, nextVersionId } from "@/lib/repo";
 import { documentIdFromFileName } from "@/lib/uploads";
-import { approveItem, approvePackage, editQuestion, publishApproved, rejectPackage } from "@/lib/review";
+import { approveItem, approveItemWithOverride, approvePackage, editQuestion, publishApproved, rejectPackage, type PublishOutcome } from "@/lib/review";
 import { checkCredentials, createLearnerAccount, emailTaken, isAuthErrorKey, SignInSchema, SignUpSchema, type AuthErrorKey } from "@/lib/accounts";
 import { endSession, getSession, requireAdmin, requireLearner, startSession } from "@/lib/session";
 import { DEFAULT_LANGUAGE, isLanguage, LANG_COOKIE } from "@/lib/i18n";
@@ -171,6 +171,8 @@ export async function uploadNewVersion(documentId: string, _previous: UploadStat
 
 /** Form state for the review forms: an expected failure (status, flags, …) is shown inline. */
 export type ReviewState = { error: ReviewErrorKey | null };
+/** Package approval also reports how many items it approved and how many blocked ones it skipped. */
+export type PackageReviewState = { error: ReviewErrorKey | null; approved: number; skipped: number };
 
 /** Form state for the document actions (publish, generate): a one-line confirmation after success, or a busy error. */
 export type ConfirmState = { confirmed: boolean; error: ConfirmErrorKey | null };
@@ -188,11 +190,20 @@ export async function approveAction(itemId: string): Promise<ReviewState> {
   return { error: outcome.ok ? null : outcome.key };
 }
 
-export async function approvePackageAction(packageId: string): Promise<ReviewState> {
+export async function approveOverrideAction(itemId: string, _previous: ReviewState, formData: FormData): Promise<ReviewState> {
+  const { actor } = await requireAdmin();
+  const reason = z.string().max(500).safeParse(formData.get("reason") ?? "");
+  if (!reason.success) return { error: "fields" };
+  const outcome = await approveItemWithOverride(itemId, actor, reason.data);
+  revalidatePath("/admin/review");
+  return { error: outcome.ok ? null : outcome.key };
+}
+
+export async function approvePackageAction(packageId: string): Promise<PackageReviewState> {
   const { actor } = await requireAdmin();
   const outcome = await approvePackage(packageId, actor);
   revalidatePath("/admin/review");
-  return { error: outcome.ok ? null : outcome.key };
+  return outcome.ok ? { error: null, approved: outcome.approved, skipped: outcome.skipped } : { error: outcome.key, approved: 0, skipped: 0 };
 }
 
 export async function rejectPackageAction(packageId: string, _previous: RejectState, formData: FormData): Promise<RejectState> {
@@ -286,12 +297,15 @@ export async function rerenderVideoAction(itemId: string): Promise<ConfirmState>
   return CONFIRMED;
 }
 
-export async function publishAction(documentId: string, versionId: string): Promise<ConfirmState> {
+/** Publish confirmation: how many items went live and how many blocked approvals were held back. */
+export type PublishState = PublishOutcome;
+
+export async function publishAction(documentId: string, versionId: string): Promise<PublishState> {
   const { actor } = await requireAdmin();
-  await publishApproved(documentId, versionId, actor);
+  const outcome = await publishApproved(documentId, versionId, actor);
   revalidatePath(`/admin/documents/${documentId}`);
   revalidatePath("/admin/review");
-  return CONFIRMED;
+  return outcome;
 }
 
 // ---------------------------------------------------------------- stage 4: learn

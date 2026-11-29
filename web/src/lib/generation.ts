@@ -4,9 +4,9 @@ import path from "node:path";
 import { z } from "zod";
 import { generateStructured } from "@/lib/ai";
 import { serverEnv } from "@/lib/env";
-import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
+import { checkQuestionShape, questionRuleText, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
-import { quoteInClause } from "@/lib/text";
+import { numbersNotInSource, quoteInClause, quoteTooShort } from "@/lib/text";
 import { checkTitleTranslations, translationTarget } from "@/lib/title-translation";
 import type {
   Clause,
@@ -117,6 +117,7 @@ async function nameGroups(doc: HlDocument, versionId: string, groups: Clause[][]
   for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
     const out = await generateStructured({
       purpose: "understand.name_procedures",
+      role: "generator",
       promptVersion: PROMPT_VERSION,
       scope: { documentId: doc.documentId, versionId },
       schema: NamingSchema,
@@ -236,6 +237,7 @@ async function draftPackage(doc: HlDocument, procedure: Procedure, clauses: Clau
   ].filter((l) => l !== "").join("\n");
   return generateStructured({
     purpose: "generate.package",
+    role: "generator",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: procedure.documentId, versionId: procedure.versionId },
     schema: GeneratorOutputSchema,
@@ -251,6 +253,7 @@ const JudgeSchema = z.object({ supported: z.boolean(), reason: z.string() });
 async function judge(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<z.infer<typeof JudgeSchema>> {
   return generateStructured({
     purpose: "verify.judge",
+    role: "judge",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: doc.documentId, versionId },
     schema: JudgeSchema,
@@ -263,6 +266,11 @@ These are NOT problems: covering only part of a clause; training mechanics (time
   });
 }
 
+/** The app's real judge on one claim against its source text; the judge eval runs this (eval-generation.mts --judge). */
+export async function judgeClaim(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<{ supported: boolean; reason: string }> {
+  return judge(doc, versionId, claim, sourceText);
+}
+
 export type ResolvedItem = {
   kind: "lesson" | "practice" | "exam";
   ordinal: number;
@@ -273,11 +281,17 @@ export type ResolvedItem = {
   judgeReason: string;
 };
 
+/** The quote flags: too short is distinct from not found; both refuse publication. */
+function quoteFlags(quote: string, clauseQuote: string): string[] {
+  if (quoteTooShort(quote)) return ["quote_too_short"];
+  return quoteInClause(quote, clauseQuote) ? [] : ["quote_not_found"];
+}
+
 function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { payload: QuestionPayload; flags: string[]; clause: Clause | undefined } {
   const clause = refs.get(q.clause_id);
   const flags: string[] = [];
   if (clause === undefined) flags.push("unknown_clause_ref");
-  else if (!quoteInClause(q.quote, clause.quote)) flags.push("quote_not_found");
+  else flags.push(...quoteFlags(q.quote, clause.quote));
   const payload: QuestionPayload = {
     format: q.format,
     prompt: q.prompt,
@@ -288,6 +302,7 @@ function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { 
     feedback: q.feedback,
     confidence_tap: true,
   };
+  if (clause !== undefined && numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   return { payload, flags: [...new Set([...flags, ...checkQuestionShape(payload)])], clause };
 }
 
@@ -304,7 +319,7 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
       flags.add("unknown_clause_ref");
       return "unknown";
     }
-    if (!quoteInClause(quote, clause.quote)) flags.add("quote_not_found");
+    quoteFlags(quote, clause.quote).forEach((flag) => flags.add(flag));
     return clause.stableId;
   };
   const clipOf = (source: string): string | null => {
@@ -332,6 +347,13 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
   if (shots.some((s) => wordCount(s.on_screen_text) > 8)) flags.add("on_screen_text_too_long");
   if (shots.length > 0 && (shots.length < 2 || shots.length > 4)) flags.add("video_shot_count");
   if (shots.length === 0) flags.add("no_video");
+  // The lesson's numbers must appear in the clauses it cites (key points and shots); unknown refs are already flagged.
+  const citedIds = new Set([...keyPoints.map((k) => k.stable_id), ...shots.map((s) => s.stable_id)].filter((id) => id !== "unknown"));
+  const citedClauses = clauses.filter((c) => citedIds.has(c.stableId));
+  if (citedClauses.length > 0) {
+    const lessonText = [out.lesson.title, ...keyPoints.map((k) => k.text), ...shots.map((s) => s.on_screen_text), ...shots.map((s) => s.narration ?? "")].join("\n");
+    if (numbersNotInSource(lessonText, citedClauses.map((c) => c.quote).join("\n")).length > 0) flags.add("number_not_in_source");
+  }
   const verdict = await judge(
     doc,
     versionId,
@@ -406,8 +428,8 @@ export async function buildPackage(doc: HlDocument, procedure: Procedure, clause
 
 /** Re-runs the gate on a human-edited question: quote check, shape rules, and the judge. */
 export async function verifyEditedQuestion(doc: HlDocument, versionId: string, payload: QuestionPayload, quote: string, clause: Clause): Promise<{ flags: string[]; judgeReason: string }> {
-  const flags = [...checkQuestionShape(payload)];
-  if (!quoteInClause(quote, clause.quote)) flags.push("quote_not_found");
+  const flags = [...checkQuestionShape(payload), ...quoteFlags(quote, clause.quote)];
+  if (numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
   const verdict = await judge(
     doc,

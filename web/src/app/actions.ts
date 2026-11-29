@@ -63,11 +63,13 @@ export async function signInAction(_previous: AuthState, formData: FormData): Pr
 }
 
 export async function signUpAction(_previous: AuthState, formData: FormData): Promise<AuthState> {
-  const values = formValues(formData, ["name", "email", "role", "branch"]);
-  const parsed = SignUpSchema.safeParse(Object.fromEntries(["name", "email", "password", "role", "branch"].map((k) => [k, formData.get(k)])));
+  const values = formValues(formData, ["nameEn", "nameAr", "email", "role", "branch"]);
+  const parsed = SignUpSchema.safeParse(Object.fromEntries(["nameEn", "nameAr", "email", "password", "role", "branch"].map((k) => [k, formData.get(k)])));
   if (!parsed.success) return { fieldErrors: fieldErrorsOf(parsed.error), form: null, values };
   if (await emailTaken(parsed.data.email)) return { fieldErrors: { email: "emailTaken" }, form: null, values };
-  await startSession(await createLearnerAccount(parsed.data, await uiLanguage()));
+  const accountId = await createLearnerAccount(parsed.data, await uiLanguage());
+  if (accountId === null) return { fieldErrors: { email: "emailTaken" }, form: null, values };
+  await startSession(accountId);
   redirect("/learn");
 }
 

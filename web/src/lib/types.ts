@@ -54,6 +54,8 @@ export type Procedure = {
   procedureKey: string;
   ordinal: number;
   title: string;
+  /** The title in the other UI language (null until translated); shown under the original. */
+  titleTranslation: string | null;
   steps: string[];
   stableIds: string[];
 };
@@ -154,7 +156,10 @@ export type HlDocument = {
 
 export type Learner = {
   learnerId: string;
+  /** English name (required, primary). */
   name: string;
+  /** Optional Arabic name, shown in the Arabic UI. */
+  nameAr: string | null;
   role: Role;
   branch: string;
   language: Language;

@@ -16,6 +16,8 @@ CREAM = (0xFF, 0xF8, 0xE1, 238)
 EMBER = (0xB2, 0x3C, 0x0B, 255)
 
 FONT_ARABIC_BOLD = Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf")
+# NotoSansArabic has no Latin glyphs, so English captions need their own font.
+FONT_LATIN_BOLD = Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf")
 FONT_SYMBOLS = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 DO_MARKS = ("✅", "✔", "✓")
 DONT_MARKS = ("❌", "✖", "✗", "×")
@@ -25,6 +27,11 @@ def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
     if not path.exists():
         raise FileNotFoundError(f"Font not found: {path} (install fonts-noto-core / fonts-dejavu-core)")
     return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.RAQM)
+
+
+def text_font(language: str, size: int) -> ImageFont.FreeTypeFont:
+    """The on-screen text font for the lesson's language: Arabic for "ar", Latin otherwise."""
+    return _font(FONT_ARABIC_BOLD if language == "ar" else FONT_LATIN_BOLD, size)
 
 
 def split_mark(text: str) -> tuple[str | None, str]:
@@ -70,7 +77,7 @@ def render_overlay(size: tuple[int, int], logo: Path, on_screen_text: str, langu
     # On-screen text, bottom, large.
     kind, text = split_mark(on_screen_text)
     rtl = language == "ar"
-    font = _font(FONT_ARABIC_BOLD, int(unit * 0.062))
+    font = text_font(language, int(unit * 0.062))
     badge = int(unit * 0.085)
     max_text_w = int(w * 0.84) - (badge + pad if kind else 0)
     lines = _wrap(draw, text, font, max_text_w, rtl)[:3]

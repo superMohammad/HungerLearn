@@ -6,6 +6,7 @@ for Arabic shaping) and composited over the clip. On-screen text is plain: no ta
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from PIL import Image, ImageDraw, ImageFont, features
 
@@ -29,7 +30,7 @@ def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.RAQM)
 
 
-def text_font(language: str, size: int) -> ImageFont.FreeTypeFont:
+def text_font(language: Literal["ar", "en"], size: int) -> ImageFont.FreeTypeFont:
     """The on-screen text font for the lesson's language: Arabic for "ar", Latin otherwise."""
     return _font(FONT_ARABIC_BOLD if language == "ar" else FONT_LATIN_BOLD, size)
 
@@ -57,7 +58,7 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, wi
     return [*lines, cur] if cur else lines
 
 
-def render_overlay(size: tuple[int, int], logo: Path, on_screen_text: str, language: str, out: Path) -> Path:
+def render_overlay(size: tuple[int, int], logo: Path, on_screen_text: str, language: Literal["ar", "en"], out: Path) -> Path:
     if not features.check("raqm"):
         raise RuntimeError("Pillow was built without libraqm; Arabic text would render unshaped")
     w, h = size

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, composeScreen, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { badgesFor, composeQuestion, composeScreen, examRounds, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, passMark, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
-import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps } from "./question-rules";
-import { DICTIONARIES } from "./i18n";
+import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
+import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
-import { normalizeText, quoteInClause } from "./text";
+import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -32,6 +32,112 @@ test("quoteInClause accepts exact sub-quotes and rejects invented ones", () => {
   const clause = "إذا بقي الطلب قيد التجهيز بعد ١٠ دقائق من تسجيل الوصول، أرسل بلاغ «تأخر الاستلام».";
   assert.ok(quoteInClause("بعد 10 دقائق من تسجيل الوصول", clause));
   assert.ok(!quoteInClause("بعد 15 دقيقة من تسجيل الوصول", clause));
+});
+
+test("quoteTooShort: a quote needs at least three words; quoteInClause refuses a one-word quote even when present", () => {
+  assert.ok(quoteTooShort(""));
+  assert.ok(quoteTooShort("استلم"));
+  assert.ok(quoteTooShort("استلم الطلب"));
+  assert.ok(!quoteTooShort("استلم الطلب من"));
+  assert.ok(!quoteTooShort("بعد ١٠ دقائق"));
+  const clause = "استلم الطلب من الفرع ثم سلّمه للعميل.";
+  assert.ok(!quoteInClause("استلم", clause), "a one-word quote is too short even though it is in the clause");
+  assert.ok(quoteInClause("استلم الطلب من", clause));
+});
+
+test("numbersInText folds Arabic-Indic digits and reads integers, decimals and times, but skips letter-digit tokens", () => {
+  assert.deepEqual(numbersInText("بعد ١٥ دقيقة"), ["15"]);
+  assert.deepEqual(numbersInText("المبلغ 10.5 ريال"), ["10.5"]);
+  assert.deepEqual(numbersInText("الساعة 10:30"), ["10:30"]);
+  assert.deepEqual(numbersInText("١٠:٣٠"), ["10:30"]);
+  assert.deepEqual(numbersInText("البند B7 والقسم CW02"), [], "digits inside letter-digit tokens are not numbers");
+  assert.deepEqual(numbersInText("انتظر 15 ثم 15"), ["15", "15"], "every occurrence is listed");
+});
+
+test("numbersNotInSource lists the item's numbers missing from the source, once each, after folding digits", () => {
+  assert.deepEqual(numbersNotInSource("انتظر 30 دقيقة", "انتظر ١٥ دقيقة"), ["30"]);
+  assert.deepEqual(numbersNotInSource("انتظر ١٥ دقيقة", "انتظر 15 دقيقة"), [], "folding digits makes them match");
+  assert.deepEqual(numbersNotInSource("الساعة 10:30", "الساعة ١٠:٣٠"), []);
+  assert.deepEqual(numbersNotInSource("انتظر 15 ثم 15 دقيقة", "انتظر ١٠ دقائق"), ["15"], "a duplicated missing number is listed once");
+  assert.deepEqual(numbersNotInSource("150 ريال", "15 ريال"), ["150"], "15 does not stand in for 150");
+  assert.deepEqual(numbersNotInSource("البند CW02", "البند CW01"), [], "letter-digit tokens are ignored on both sides");
+});
+
+test("numbersInText skips list markers (1. / 2) / #3) but keeps decimals and times", () => {
+  assert.deepEqual(numbersInText("1. Request status"), []);
+  assert.deepEqual(numbersInText("2) Wait"), []);
+  assert.deepEqual(numbersInText("#3"), []);
+  assert.deepEqual(numbersInText("1. Request status\n  2) Wait\n#3"), []);
+  assert.deepEqual(numbersInText("Wait 10."), ["10"], "a number ending a sentence is not a list marker");
+  assert.deepEqual(numbersInText("(within 10)"), ["10"], "a number closing a parenthesis is not a list marker");
+  assert.deepEqual(numbersInText("انتظر ١٠."), ["10"]);
+  assert.deepEqual(numbersInText("1."), [], "a trailing dot at end of text is a list marker");
+  assert.deepEqual(numbersInText("1. Wait 15 minutes"), ["15"], "the real number after a list marker is kept");
+  assert.deepEqual(numbersInText("10.5"), ["10.5"], "a decimal is not a list marker");
+  assert.deepEqual(numbersInText("10:30"), ["10:30"], "a time is not a list marker");
+});
+
+test("numbersInText known limits: a number glued to an Arabic letter is skipped; a comma splits runs; . and : differ", () => {
+  assert.deepEqual(numbersInText("و15"), [], "known limit: و15 reads as a letter-digit token and is skipped");
+  assert.deepEqual(numbersInText("1,000"), ["1", "000"], "a comma is not a decimal separator; the two runs are read apart");
+  assert.deepEqual(numbersInText("10.30"), ["10.30"]);
+  assert.deepEqual(numbersInText("10:30"), ["10:30"]);
+  assert.deepEqual(numbersNotInSource("10.30", "10:30"), ["10.30"], "a decimal and a time are different numbers");
+});
+
+test("questionRuleText checks only the rule the question teaches: correct options, order and feedback, not distractors or scene", () => {
+  const payload = question({
+    scene: "You waited 12 minutes.",
+    prompt: "What do you do after 12 minutes?",
+    options: [
+      { text: "wait 15 minutes", correct: true, misconception: null },
+      { text: "wait 5 minutes", correct: false, misconception: "thinks it is shorter" },
+    ],
+    feedback: "The clause sets the wait.",
+  });
+  const ruleText = questionRuleText(payload);
+  assert.ok(!ruleText.includes("wait 5 minutes"), "a distractor's number is not the rule");
+  assert.ok(!ruleText.includes("12"), "scene and prompt numbers are not the rule");
+  assert.deepEqual(numbersNotInSource(ruleText, "wait 10 minutes"), ["15"], "the correct option's 15 against the clause's 10 is caught");
+});
+
+test("textDirection follows the first strong character: Arabic/Hebrew rtl, other letters ltr, digits and punctuation skipped", () => {
+  assert.equal(textDirection("استلم الطلب من الفرع"), "rtl");
+  assert.equal(textDirection("Pick up the order"), "ltr");
+  assert.equal(textDirection("123 استلم"), "rtl");
+  assert.equal(textDirection("١٢٣ استلم"), "rtl");
+  assert.equal(textDirection("123 pick"), "ltr");
+  assert.equal(textDirection("«استلم»"), "rtl");
+  assert.equal(textDirection("בדיקה"), "rtl");
+  assert.equal(textDirection(""), "ltr");
+  assert.equal(textDirection("123 ١٢٣"), "ltr");
+});
+
+test("joinOrderedSteps arrows follow the content's direction, not the UI language", () => {
+  assert.equal(joinOrderedSteps(["استلم الطلب", "تحقّق من الرقم", "سلّم الطلب"]), "استلم الطلب ← تحقّق من الرقم ← سلّم الطلب");
+  assert.equal(joinOrderedSteps(["Pick up", "Check the number", "Hand over"]), "Pick up → Check the number → Hand over");
+  assert.equal(joinOrderedSteps(["123 استلم", "سلّم"]), "123 استلم ← سلّم");
+  assert.equal(joinOrderedSteps(["واحد"]), "واحد");
+  assert.equal(joinOrderedSteps([]), "");
+});
+
+test("joinOptionTexts separators follow the content's direction: Arabic comma for RTL, comma for LTR", () => {
+  assert.equal(joinOptionTexts(["استلم الطلب", "تحقّق من الرقم"]), "استلم الطلب، تحقّق من الرقم");
+  assert.equal(joinOptionTexts(["Pick up", "Check the number"]), "Pick up, Check the number");
+  assert.equal(joinOptionTexts(["123 استلم", "سلّم"]), "123 استلم، سلّم");
+  assert.equal(joinOptionTexts(["واحد"]), "واحد");
+  assert.equal(joinOptionTexts([]), "");
+});
+
+test("actorLabel translates system actors, shows an admin's email, and keeps legacy actors as stored", () => {
+  const en = DICTIONARIES.en.admin.review.actor;
+  assert.equal(actorLabel("ai:generator", en), "Training generator (AI)");
+  assert.equal(actorLabel("ai:pipeline", en), "Processing pipeline (AI)");
+  assert.equal(actorLabel("admin:sara@example.com", en), "sara@example.com");
+  assert.equal(actorLabel("trainer:demo", en), "trainer:demo");
+  const ar = DICTIONARIES.ar.admin.review.actor;
+  assert.equal(actorLabel("ai:generator", ar), "مولّد التدريب الآلي");
+  assert.equal(actorLabel("trainer:demo", ar), "trainer:demo");
 });
 
 test("grading follows the approved key for every format", () => {
@@ -67,23 +173,72 @@ test("order steps are never shown already in order, and the shuffle is stable", 
   assert.deepEqual(shuffledSteps(steps, ID), s1);
 });
 
-test("flow: practice first, then exam; a failed exam sends the learner back through practice", () => {
+test("flow: practice first, then the exam; a failed round shows the result, and a retake practises then re-asks", () => {
   const p = [{ id: "p1", format: "mcq" }, { id: "p2", format: "mcq" }] as const, e = [{ id: "e1", format: "mcq" }] as const;
   assert.deepEqual(nextStep(p, e, []), { kind: "practice", itemId: "p1" });
   const practiced = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: false, at: 2 }];
   assert.deepEqual(nextStep(p, e, practiced), { kind: "exam", itemId: "e1" });
   const failed = [...practiced, { itemId: "e1", correct: false, at: 3 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "practice", itemId: "p1" });
+  assert.deepEqual(nextStep(p, e, failed), { kind: "result", correct: 0, total: 1, passed: false }, "the result screen waits for the learner");
+  assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p1" });
   const repracticed = [...failed, { itemId: "p1", correct: true, at: 4 }, { itemId: "p2", correct: true, at: 5 }];
-  assert.deepEqual(nextStep(p, e, repracticed), { kind: "exam", itemId: "e1" });
-  assert.deepEqual(nextStep(p, e, [...repracticed, { itemId: "e1", correct: true, at: 6 }]), { kind: "mastered" });
+  assert.deepEqual(nextStep(p, e, repracticed), { kind: "exam", itemId: "e1" }, "a started retake goes on without the flag");
+  assert.deepEqual(nextStep(p, e, [...repracticed, { itemId: "e1", correct: true, at: 6 }]), { kind: "result", correct: 1, total: 1, passed: true });
+});
+
+test("exam round: a wrong answer does not interrupt it; 2 of 3 passes, 1 of 3 shows the result with a retake", () => {
+  const p = [{ id: "p1", format: "mcq", rule: "r1" }, { id: "p2", format: "mcq", rule: "r2" }, { id: "p3", format: "mcq", rule: "r3" }] as const;
+  const e = [{ id: "e1", format: "mcq", rule: "r1" }, { id: "e2", format: "mcq", rule: "r2" }, { id: "e3", format: "mcq", rule: "r3" }] as const;
+  const practiced = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 }, { itemId: "p3", correct: true, at: 3 }];
+  const oneWrong = [...practiced, { itemId: "e1", correct: false, at: 4 }];
+  assert.deepEqual(nextStep(p, e, oneWrong), { kind: "exam", itemId: "e2" }, "the round goes on after a wrong answer");
+  const twoOfThree = [...oneWrong, { itemId: "e2", correct: true, at: 5 }, { itemId: "e3", correct: true, at: 6 }];
+  assert.deepEqual(nextStep(p, e, twoOfThree), { kind: "result", correct: 2, total: 3, passed: true });
+  // 1 of 3: below the pass mark. The retake practises only the missed rules (r2, r3), then re-asks e2 and e3.
+  const oneOfThree = [...practiced, { itemId: "e1", correct: true, at: 4 }, { itemId: "e2", correct: false, at: 5 }, { itemId: "e3", correct: false, at: 6 }];
+  assert.deepEqual(nextStep(p, e, oneOfThree), { kind: "result", correct: 1, total: 3, passed: false });
+  assert.deepEqual(nextStep(p, e, oneOfThree, true), { kind: "practice", itemId: "p2" });
+  const retaking = [...oneOfThree, { itemId: "p2", correct: true, at: 7 }, { itemId: "p3", correct: true, at: 8 }];
+  assert.deepEqual(nextStep(p, e, retaking), { kind: "exam", itemId: "e2" }, "e1 was right: it is not asked again");
+  const halfway = [...retaking, { itemId: "e2", correct: true, at: 9 }];
+  assert.deepEqual(nextStep(p, e, halfway), { kind: "exam", itemId: "e3" });
+  assert.deepEqual(nextStep(p, e, [...halfway, { itemId: "e3", correct: false, at: 10 }]), { kind: "result", correct: 2, total: 3, passed: true });
+});
+
+test("passMark: at least two thirds of the exam questions", () => {
+  assert.deepEqual([[1, 1], [0, 1], [2, 2], [1, 2], [2, 3], [1, 3], [3, 4], [2, 4], [4, 5], [3, 5]].map(([c, t]) => passMark(c, t)),
+    [true, false, true, false, true, false, true, false, true, false]);
+  assert.equal(passMark(0, 0), false, "no exam question, no pass");
+});
+
+test("examRounds: rounds, score and the final pass from the attempt timeline", () => {
+  const e = [{ id: "e1" }, { id: "e2" }, { id: "e3" }];
+  assert.deepEqual(examRounds(e, []), { rounds: 0, correct: 0, total: 3, passed: false, due: ["e1", "e2", "e3"], missed: [], roundEndIndex: -1 });
+  const failed = [{ itemId: "p", correct: true, at: 1 }, { itemId: "e1", correct: false, at: 2 }, { itemId: "e2", correct: false, at: 3 }, { itemId: "e3", correct: true, at: 4 }];
+  assert.deepEqual(examRounds(e, failed), { rounds: 1, correct: 1, total: 3, passed: false, due: ["e1", "e2"], missed: ["e1", "e2"], roundEndIndex: 3 });
+  // During the retake `due` shrinks, `missed` stays what the round ended with.
+  assert.deepEqual(examRounds(e, [...failed, { itemId: "e1", correct: true, at: 5 }]).missed, ["e1", "e2"]);
+  // A passed round is final: a later wrong answer (not possible in the app) does not take the pass away.
+  const passed = [{ itemId: "e1", correct: true, at: 1 }, { itemId: "e2", correct: true, at: 2 }, { itemId: "e3", correct: false, at: 3 }, { itemId: "e1", correct: false, at: 4 }];
+  assert.deepEqual(examRounds(e, passed), { rounds: 1, correct: 2, total: 3, passed: true, due: [], missed: [], roundEndIndex: 2 });
+});
+
+test("retake: the targeted practice stays on the rules missed when the round ended (no drift to a rule answered right)", () => {
+  // e3's rule rX has no practice. Retaking e2 must not fall back to all practice and ask p1 (a rule answered right).
+  const p = [{ id: "p1", format: "mcq", rule: "r1" }, { id: "p2", format: "mcq", rule: "r2" }] as const;
+  const e = [{ id: "e1", format: "mcq", rule: "r1" }, { id: "e2", format: "mcq", rule: "r2" }, { id: "e3", format: "mcq", rule: "rX" }] as const;
+  const oneOfThree = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 },
+    { itemId: "e1", correct: true, at: 3 }, { itemId: "e2", correct: false, at: 4 }, { itemId: "e3", correct: false, at: 5 }];
+  assert.deepEqual(nextStep(p, e, oneOfThree, true), { kind: "practice", itemId: "p2" });
+  const retaking = [...oneOfThree, { itemId: "p2", correct: true, at: 6 }, { itemId: "e2", correct: true, at: 7 }];
+  assert.deepEqual(nextStep(p, e, retaking), { kind: "exam", itemId: "e3" });
 });
 
 test("retry after Not yet: the next question uses a different published format when one exists", () => {
   const p = [{ id: "p1", format: "mcq" }, { id: "p2", format: "checklist" }] as const;
   const e = [{ id: "e1", format: "mcq" }] as const;
   const failed = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 3 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "practice", itemId: "p2" });
+  assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p2" });
   // After that one, the existing order resumes: remaining practice, then the failed exam item.
   const next = [...failed, { itemId: "p2", correct: true, at: 4 }];
   assert.deepEqual(nextStep(p, e, next), { kind: "practice", itemId: "p1" });
@@ -100,20 +255,25 @@ test("retry after Not yet: edge cases keep the grading and mastery rules", () =>
   const e = [{ id: "e1", format: "mcq" }, { id: "e2", format: "order_steps" }] as const;
   // A wrong practice answer is not "Not yet": no switch, the usual order.
   assert.deepEqual(nextStep(p, e, [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: false, at: 2 }]), { kind: "exam", itemId: "e1" });
-  // An attempt on an item that is no longer published does not hide the failed exam answer.
+  // An attempt on an item that is no longer published is ignored; the round goes on to the unanswered exam item.
   const failed = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 3 }, { itemId: "old", correct: true, at: 4 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "practice", itemId: "p2" });
-  // Mixed formats still master only when every exam item's latest attempt is correct.
-  const redone = [...failed, { itemId: "p2", correct: true, at: 5 }, { itemId: "p1", correct: true, at: 6 }, { itemId: "e1", correct: true, at: 7 }];
-  assert.deepEqual(nextStep(p, e, redone), { kind: "exam", itemId: "e2" });
-  assert.deepEqual(nextStep(p, e, [...redone, { itemId: "e2", correct: true, at: 8 }]), { kind: "mastered" });
+  assert.deepEqual(nextStep(p, e, failed), { kind: "exam", itemId: "e2" });
+  // 1 of 2 is below the pass mark: result, then a retake asks the practice again and only the wrong exam item.
+  const roundOver = [...failed, { itemId: "e2", correct: true, at: 5 }];
+  assert.deepEqual(nextStep(p, e, roundOver), { kind: "result", correct: 1, total: 2, passed: false });
+  assert.deepEqual(nextStep(p, e, roundOver, true), { kind: "practice", itemId: "p1" });
+  const redone = [...roundOver, { itemId: "p1", correct: true, at: 6 }, { itemId: "p2", correct: true, at: 7 }];
+  assert.deepEqual(nextStep(p, e, redone), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep(p, e, [...redone, { itemId: "e1", correct: true, at: 8 }]), { kind: "result", correct: 2, total: 2, passed: true });
 });
 
 test("flow: attempts with the same timestamp count in the given order (latest = last listed)", () => {
   const p = [{ id: "p1", format: "mcq" }] as const, e = [{ id: "e1", format: "mcq" }] as const;
   const base = [{ itemId: "p1", correct: true, at: 1 }];
-  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: false, at: 2 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "mastered" });
-  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 2 }]), { kind: "practice", itemId: "p1" });
+  // Wrong then right: round 1 fails, the second answer is the retake and passes it.
+  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: false, at: 2 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "result", correct: 1, total: 1, passed: true });
+  // Right then wrong: round 1 already passed, and a pass is final.
+  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 2 }]), { kind: "result", correct: 1, total: 1, passed: true });
 });
 
 test("retry after Not yet: with a single published format the existing retry flow is kept", () => {
@@ -121,7 +281,7 @@ test("retry after Not yet: with a single published format the existing retry flo
   const e = [{ id: "e1", format: "timed_decision" }, { id: "e2", format: "timed_decision" }] as const;
   const failed = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 },
     { itemId: "e1", correct: true, at: 3 }, { itemId: "e2", correct: false, at: 4 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "practice", itemId: "p1" });
+  assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p1" });
   const redone = [...failed, { itemId: "p1", correct: true, at: 5 }, { itemId: "p2", correct: true, at: 6 }];
   assert.deepEqual(nextStep(p, e, redone), { kind: "exam", itemId: "e2" });
 });
@@ -132,6 +292,15 @@ test("composeQuestion hides the key and falls back to the lesson when the spec i
   assert.ok(!JSON.stringify(spec).includes("correct"));
   const broken = composeQuestion(ID, "exam", question({ format: "order_steps", options: [], correct_order: ["only one"] }), LESSON);
   assert.equal(broken.kind, "lesson");
+});
+
+test("isAnswerable: an empty order question or a choice question with under two options cannot be answered (#38)", () => {
+  assert.equal(isAnswerable(ID, question({})), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["first", "second"] })), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: [] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["only one"] })), false);
+  assert.equal(isAnswerable(ID, question({ options: [{ text: "only", correct: true, misconception: null }] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "checklist", options: [] })), false);
 });
 
 const VIDEO = { url: "/api/media/v1", orientation: "portrait" as const };
@@ -195,7 +364,7 @@ test("orderForLayout puts fitting items first, keeps order otherwise, and leaves
   const exam = orderForLayout(["e1", "e2"].map((id) => ({ id, format: "mcq" as const, ok: id === "e2" })), (i) => i.ok);
   assert.deepEqual(nextStep([], exam, []), { kind: "exam", itemId: "e2" });
   assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }]), { kind: "exam", itemId: "e1" });
-  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "mastered" });
+  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "result", correct: 2, total: 2, passed: true });
 });
 
 test("B5 retry beats the B6 layout: after a failed checklist exam the partner tablet gets another format, in the standard layout", () => {
@@ -210,7 +379,7 @@ test("B5 retry beats the B6 layout: after a failed checklist exam the partner ta
   const failed = [
     { itemId: "p-check", correct: true, at: 1 }, { itemId: "p-mcq", correct: true, at: 2 }, { itemId: "e-check", correct: false, at: 3 },
   ];
-  const step = nextStepForLayout("checklist", null, practice, exam, failed);
+  const step = nextStepForLayout("checklist", null, practice, exam, failed, true);
   assert.deepEqual(step, { kind: "practice", itemId: "p-mcq" });
   // The picked item (an mcq) is shown in the standard layout, not forced into the checklist layout.
   const pickedId = "itemId" in step ? step.itemId : null;
@@ -229,9 +398,9 @@ test("B5 retry beats the B6 layout: after a failed checklist exam the partner ta
     { itemId: "p-mcq", correct: true, at: 1 }, { itemId: "p-order", correct: true, at: 2 }, { itemId: "p-spot", correct: true, at: 3 },
     { itemId: "e-spot", correct: false, at: 4 },
   ];
-  assert.deepEqual(nextStepForLayout("scenario", null, ePractice, eExam, eFailed), { kind: "practice", itemId: "p-order" });
+  assert.deepEqual(nextStepForLayout("scenario", null, ePractice, eExam, eFailed, true), { kind: "practice", itemId: "p-order" });
   // The layout never revives the failed format first: spot_the_mistake (p-spot) is not picked.
-  assert.deepEqual(nextStepForLayout("standard", null, ePractice, eExam, eFailed), { kind: "practice", itemId: "p-mcq" });
+  assert.deepEqual(nextStepForLayout("standard", null, ePractice, eExam, eFailed, true), { kind: "practice", itemId: "p-mcq" });
 });
 
 test("skipsLessonInAuto: only courier on a phone with a ready video and questions skips the separate lesson", () => {
@@ -246,6 +415,19 @@ test("levels: beginner → certified → expert", () => {
   assert.equal(levelFor(0, 3), "beginner");
   assert.equal(levelFor(1, 3), "certified");
   assert.equal(levelFor(3, 3), "expert");
+});
+
+test("badgesFor: one badge per mastered procedure, none while in training or needing a refresher", () => {
+  const progress = [
+    { procedureKey: "a", state: "mastered" as const },
+    { procedureKey: "b", state: "needs_refresh" as const },
+    { procedureKey: "c", state: "in_progress" as const },
+    { procedureKey: "d", state: "not_started" as const },
+    { procedureKey: "e", state: "mastered" as const },
+  ];
+  assert.deepEqual(badgesFor(progress).map((p) => p.procedureKey), ["a", "e"]);
+  assert.equal(badgesFor(progress)[0], progress[0], "the same objects, not copies");
+  assert.deepEqual(badgesFor([]), []);
 });
 
 test("checkReadonlySql allows one SELECT on readiness_v only", () => {
@@ -343,4 +525,17 @@ test("docproc issues: the stored JSONB is validated; a missing page becomes null
   ]);
   assert.deepEqual(parseDocprocIssues(null), []);
   assert.throws(() => parseDocprocIssues([{ kind: "made_up", detail: "d" }]));
+});
+
+test("answerCell: readiness answers show states, roles and branches in the UI language, renamed columns too (#39)", () => {
+  assert.equal(answerCell(DICTIONARIES.ar, "mastered"), DICTIONARIES.ar.labels.mastery.mastered);
+  assert.equal(answerCell(DICTIONARIES.en, "not_started"), "Not started");
+  assert.equal(answerCell(DICTIONARIES.en, "courier"), "Delivery courier");
+  assert.equal(answerCell(DICTIONARIES.ar, "partner"), DICTIONARIES.ar.labels.role.partner);
+  assert.equal(answerCell(DICTIONARIES.en, "فرع حي الملقا"), "Al Malqa branch");
+  // Names, numbers, unknown codes and inherited object keys stay as stored.
+  assert.equal(answerCell(DICTIONARIES.en, "فرع جديد"), "فرع جديد");
+  assert.equal(answerCell(DICTIONARIES.en, "Fahad Alotaibi"), "Fahad Alotaibi");
+  assert.equal(answerCell(DICTIONARIES.en, "3"), "3");
+  assert.equal(answerCell(DICTIONARIES.en, "toString"), "toString");
 });

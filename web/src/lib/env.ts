@@ -1,6 +1,7 @@
 import "server-only";
 import { parseConcurrency } from "@/lib/concurrency";
-import { parseLlmPrices, type LlmPrices } from "@/lib/prices";
+import { resolveJudgeEndpoint, type LlmEndpoint } from "@/lib/llm-endpoints";
+import { parseLlmPrices, requireModelPrice, type LlmPrices } from "@/lib/prices";
 
 /** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
 const MEDIA_VISUALS = ["off", "image", "video"] as const;
@@ -20,10 +21,12 @@ export type ServerEnv = {
   llmApiKey: string;
   /** Sent as `reasoning_effort`: "high" turns Gemma 4 thinking on, "none" turns it off. */
   llmReasoningEffort: string;
-  /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel. */
+  /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel and the judge model when it differs. */
   llmPrices: LlmPrices;
   /** LLM_CONCURRENCY: LLM requests in flight across the app; 1 for a local server, more for a hosted API. */
   llmConcurrency: number;
+  /** The judge's endpoint (LLM_JUDGE_*); equals the generator's when LLM_JUDGE_MODEL is unset. */
+  judgeEndpoint: LlmEndpoint;
   docprocDir: string;
   docprocBin: string;
   mediaDir: string;
@@ -35,8 +38,6 @@ export type ServerEnv = {
   uploadDir: string;
   /** hunger-learn-training-generator-prompt.md: the Stage 2 system prompt, used verbatim. */
   trainingPromptPath: string;
-  /** Shared password of the seeded demo accounts, shown on the sign-in page of this local MVP. */
-  demoPassword: string;
 };
 
 function required(name: string): string {
@@ -47,17 +48,32 @@ function required(name: string): string {
   return value;
 }
 
+/** An optional variable; unset or empty is null (the judge overrides default to the generator). */
+function optional(name: string): string | null {
+  const value = process.env[name];
+  return value === undefined || value === "" ? null : value;
+}
+
 export function serverEnv(): ServerEnv {
   const llmModel = required("LLM_MODEL");
+  const llmBaseUrl = required("LLM_BASE_URL");
+  const llmApiKey = required("LLM_API_KEY");
+  const llmPrices = parseLlmPrices(required("LLM_PRICES_USD_PER_MTOK"), llmModel);
+  const judgeEndpoint = resolveJudgeEndpoint(
+    { baseUrl: llmBaseUrl, model: llmModel, apiKey: llmApiKey },
+    { model: optional("LLM_JUDGE_MODEL"), baseUrl: optional("LLM_JUDGE_BASE_URL"), apiKey: optional("LLM_JUDGE_API_KEY") },
+  );
+  if (judgeEndpoint.model !== llmModel) requireModelPrice(llmPrices, judgeEndpoint.model, "LLM_JUDGE_MODEL");
   return {
     databaseUrl: required("DATABASE_URL"),
     readonlyDatabaseUrl: required("READONLY_DATABASE_URL"),
-    llmBaseUrl: required("LLM_BASE_URL"),
+    llmBaseUrl,
     llmModel,
-    llmApiKey: required("LLM_API_KEY"),
+    llmApiKey,
     llmReasoningEffort: required("LLM_REASONING_EFFORT"),
-    llmPrices: parseLlmPrices(required("LLM_PRICES_USD_PER_MTOK"), llmModel),
+    llmPrices,
     llmConcurrency: parseConcurrency(required("LLM_CONCURRENCY"), "LLM_CONCURRENCY"),
+    judgeEndpoint,
     docprocDir: required("DOCPROC_DIR"),
     docprocBin: required("DOCPROC_BIN"),
     mediaDir: required("MEDIA_DIR"),
@@ -66,6 +82,5 @@ export function serverEnv(): ServerEnv {
     mediaVisuals: mediaVisuals(required("HLMEDIA_VISUALS")),
     uploadDir: required("UPLOAD_DIR"),
     trainingPromptPath: required("TRAINING_PROMPT_PATH"),
-    demoPassword: required("DEMO_PASSWORD"),
   };
 }

@@ -7,9 +7,11 @@ import { answerAction } from "@/app/actions";
 import type { QuestionScreen, ScreenSpec } from "@/lib/compose";
 import type { AnswerResult } from "@/lib/learning";
 import { useDict, useUiDir } from "@/components/i18n-provider";
+import { WhatChanged } from "@/components/what-changed";
 
 /** Renders a validated screen spec. It only arranges approved content; grading happens on the server. */
 export function Screen({ spec }: { spec: ScreenSpec }) {
+  if (spec.kind === "what_changed") return <WhatChanged spec={spec} />;
   return spec.kind === "lesson" ? <Lesson spec={spec} /> : <Question spec={spec} />;
 }
 
@@ -60,12 +62,12 @@ function Question({ spec }: { spec: QuestionScreen }) {
   const uiDir = useUiDir();
   const [draft, setDraft] = useState<Draft>({ choice: null, selected: new Set(), order: spec.steps });
   const [result, setResult] = useState<AnswerResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(spec.timeLimitSeconds);
 
   function submit(confidence: "sure" | "unsure", timedOut: boolean): void {
-    setError(null);
+    setFailed(false);
     startTransition(async () => {
       try {
         const answer =
@@ -74,9 +76,13 @@ function Question({ spec }: { spec: QuestionScreen }) {
             : spec.format === "order_steps"
               ? { format: spec.format, order: draft.order }
               : { format: spec.format, choice: timedOut ? -1 : (draft.choice ?? -1) };
-        setResult(await answerAction({ itemId: spec.itemId, answer, confidence }));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        const outcome = await answerAction({ itemId: spec.itemId, answer, confidence });
+        if (outcome.ok) setResult(outcome.result);
+        else setFailed(true);
+      } catch (error) {
+        // The action logs and returns a key for expected failures; this is a transport-level failure.
+        console.error("answer submit failed", { itemId: spec.itemId, error });
+        setFailed(true);
       }
     });
   }
@@ -194,7 +200,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
             </div>
           </div>
         ) : null}
-        {error !== null ? <p className="mt-3 rounded-2xl bg-ember-bg p-3 text-sm text-ember" dir="auto">{error}</p> : null}
+        {failed ? <p role="alert" className="mt-3 rounded-2xl bg-ember-bg p-3 text-sm text-ember">{t.errors.answer}</p> : null}
       </section>
 
       {result !== null ? (
@@ -207,13 +213,10 @@ function Question({ spec }: { spec: QuestionScreen }) {
             <p className="mt-3 rounded-2xl bg-accent p-4 text-center text-lg font-bold text-on-accent">{t.screen.mastered}</p>
           ) : null}
           <div className="mt-4">
-            {result.state === "mastered" ? (
-              <Link href="/learn" className="inline-flex min-h-12 items-center rounded-2xl bg-brand px-6 font-bold text-bg">{t.screen.backToProcedures}</Link>
-            ) : (
-              <button type="button" onClick={() => { router.replace(`${pathname}?start=1`); router.refresh(); }} className="min-h-12 cursor-pointer rounded-2xl bg-brand px-6 font-bold text-bg">
-                {t.screen.next}
-              </button>
-            )}
+            {/* After the round's last answer the next screen is the result ("You got 2 of 3"), passed or not. */}
+            <button type="button" onClick={() => { router.replace(`${pathname}?start=1`); router.refresh(); }} className="min-h-12 cursor-pointer rounded-2xl bg-brand px-6 font-bold text-bg">
+              {result.state === "mastered" ? t.screen.seeResult : t.screen.next}
+            </button>
           </div>
         </section>
       ) : null}

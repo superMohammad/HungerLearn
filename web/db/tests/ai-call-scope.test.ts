@@ -226,6 +226,7 @@ test("package generation and its judge calls log the procedure's version", async
     procedureKey: "pickup-delay",
     ordinal: 0,
     title: "تأخر تجهيز الطلب",
+    titleTranslation: null,
     steps: ["بلّغ مركز التوزيع"],
     stableIds: [CLAUSE.stableId],
   };
@@ -255,6 +256,7 @@ test("a judge that keeps failing fails the package after the other checks, namin
     procedureKey: "pickup-delay-down",
     ordinal: 0,
     title: "تأخر تجهيز الطلب",
+    titleTranslation: null,
     steps: ["بلّغ مركز التوزيع"],
     stableIds: [CLAUSE.stableId],
   };
@@ -304,6 +306,7 @@ test("a call scoped to an unknown document is rejected by the foreign key, not l
     generateStructured({
       purpose: "test.unknown_document",
       lane: "background",
+      role: "generator",
       promptVersion: "test",
       system: "test",
       prompt: "test",

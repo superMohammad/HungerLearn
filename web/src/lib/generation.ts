@@ -5,9 +5,10 @@ import { z } from "zod";
 import { generateStructured, type AiLane } from "@/lib/ai";
 import { settleAll } from "@/lib/concurrency";
 import { serverEnv } from "@/lib/env";
-import { checkQuestionShape, repeatedExamFormats } from "@/lib/question-rules";
+import { checkQuestionShape, questionRuleText, repeatedExamFormats } from "@/lib/question-rules";
 import { groupBySection } from "@/lib/procedures";
-import { quoteInClause } from "@/lib/text";
+import { numbersNotInSource, quoteInClause, quoteTooShort } from "@/lib/text";
+import { checkTitleTranslations, translationTarget } from "@/lib/title-translation";
 import type {
   Clause,
   HlDocument,
@@ -64,13 +65,62 @@ const CLAUSE_ID_IN_TEXT = /\bC\d+\b|\bP\d+\b/;
  * (procedures.ts, deterministic); the LLM only writes each procedure's short title and steps.
  */
 export async function groupProcedures(doc: HlDocument, versionId: string, clauses: Clause[]): Promise<ProcedureDraft[]> {
-  const groups = groupBySection(clauses);
+  return nameGroups(doc, versionId, groupBySection(clauses));
+}
+
+/**
+ * Names one procedure whose clauses are already known (a changed procedure on a new version), with the same
+ * prompt, checks and attempts as groupProcedures. The prompt still asks for a title; a caller that keeps the
+ * procedure's existing title (the v2 steps refresh) ignores it.
+ */
+export async function nameProcedure(doc: HlDocument, versionId: string, clauses: Clause[]): Promise<{ title: string; steps: string[] }> {
+  const [named] = await nameGroups(doc, versionId, [clauses]);
+  return { title: named.title, steps: named.steps };
+}
+
+const TitleTranslationSchema = z.object({ translations: z.array(z.object({ procedure_id: z.string(), title: z.string() })) });
+const TITLES_PROMPT_VERSION = "procedure-titles-v1";
+
+/**
+ * Translates a version's procedure titles into the other UI language in one LLM call (title-translation.ts checks
+ * the answer; invalid answers are retried, then the last error is raised). Returns procedure id → translated title.
+ */
+export async function translateProcedureTitles(doc: HlDocument, versionId: string, procedures: readonly { id: string; title: string }[]): Promise<Map<string, string>> {
+  const target = translationTarget(doc.language);
+  const targetName = target === "ar" ? "Arabic" : "English";
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
+    const out = await generateStructured({
+      purpose: "understand.translate_titles",
+      lane: "background",
+      promptVersion: TITLES_PROMPT_VERSION,
+      scope: { documentId: doc.documentId, versionId },
+      schema: TitleTranslationSchema,
+      system: `Translate each procedure title of a work manual from ${languageName(doc)} into ${targetName}, for every procedure_id.
+Keep the meaning exactly; 2 to 6 words; no numbers, no ids, no quotes. ${target === "ar"
+  ? "Write natural professional Saudi Arabic as in a native operations manual (for example \"تأخر تجهيز الطلب\"), never word by word."
+  : "Write plain, natural English as in an operations manual (for example \"Order not ready at pickup\")."}`,
+      prompt: JSON.stringify({ document_title: doc.title, procedures: procedures.map((p) => ({ procedure_id: p.id, title: p.title })), previous_attempt_error: lastError instanceof Error ? lastError.message : null }),
+    });
+    try {
+      return checkTitleTranslations(procedures.map((p) => p.id), target, out.translations);
+    } catch (error) {
+      lastError = error;
+      console.warn("title translation invalid, retrying", { documentId: doc.documentId, versionId, attempt, error: String(error) });
+    }
+  }
+  throw new Error(`Could not translate the procedure titles of ${doc.documentId} ${versionId} after ${NAMING_ATTEMPTS} attempts`, { cause: lastError });
+}
+
+/** The LLM writes a title and steps for each group of clauses; invalid answers are retried. */
+async function nameGroups(doc: HlDocument, versionId: string, groups: Clause[][]): Promise<ProcedureDraft[]> {
   const input = groups.map((g, i) => ({ procedure_id: `P${i + 1}`, clauses: g.map((c) => c.quote) }));
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt += 1) {
     const out = await generateStructured({
       purpose: "understand.name_procedures",
       lane: "background",
+      role: "generator",
       promptVersion: PROMPT_VERSION,
       scope: { documentId: doc.documentId, versionId },
       schema: NamingSchema,
@@ -191,6 +241,7 @@ async function draftPackage(doc: HlDocument, procedure: Procedure, clauses: Clau
   return generateStructured({
     purpose: "generate.package",
     lane: "background",
+    role: "generator",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: procedure.documentId, versionId: procedure.versionId },
     schema: GeneratorOutputSchema,
@@ -207,6 +258,7 @@ async function judge(doc: HlDocument, versionId: string, claim: string, sourceTe
   return generateStructured({
     purpose: "verify.judge",
     lane,
+    role: "judge",
     promptVersion: PROMPT_VERSION,
     scope: { documentId: doc.documentId, versionId },
     schema: JudgeSchema,
@@ -219,6 +271,11 @@ These are NOT problems: covering only part of a clause; training mechanics (time
   });
 }
 
+/** The app's real judge on one claim against its source text; the judge eval runs this (eval-generation.mts --judge). */
+export async function judgeClaim(doc: HlDocument, versionId: string, claim: string, sourceText: string): Promise<{ supported: boolean; reason: string }> {
+  return judge(doc, versionId, claim, sourceText, "background");
+}
+
 export type ResolvedItem = {
   kind: "lesson" | "practice" | "exam";
   ordinal: number;
@@ -229,11 +286,17 @@ export type ResolvedItem = {
   judgeReason: string;
 };
 
+/** The quote flags: too short is distinct from not found; both refuse publication. */
+function quoteFlags(quote: string, clauseQuote: string): string[] {
+  if (quoteTooShort(quote)) return ["quote_too_short"];
+  return quoteInClause(quote, clauseQuote) ? [] : ["quote_not_found"];
+}
+
 function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { payload: QuestionPayload; flags: string[]; clause: Clause | undefined } {
   const clause = refs.get(q.clause_id);
   const flags: string[] = [];
   if (clause === undefined) flags.push("unknown_clause_ref");
-  else if (!quoteInClause(q.quote, clause.quote)) flags.push("quote_not_found");
+  else flags.push(...quoteFlags(q.quote, clause.quote));
   const payload: QuestionPayload = {
     format: q.format,
     prompt: q.prompt,
@@ -244,6 +307,7 @@ function resolveQuestion(q: GenQuestionT, refs: ReadonlyMap<string, Clause>): { 
     feedback: q.feedback,
     confidence_tap: true,
   };
+  if (clause !== undefined && numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   return { payload, flags: [...new Set([...flags, ...checkQuestionShape(payload)])], clause };
 }
 
@@ -260,7 +324,7 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
       flags.add("unknown_clause_ref");
       return "unknown";
     }
-    if (!quoteInClause(quote, clause.quote)) flags.add("quote_not_found");
+    quoteFlags(quote, clause.quote).forEach((flag) => flags.add(flag));
     return clause.stableId;
   };
   const clipOf = (source: string): string | null => {
@@ -288,6 +352,13 @@ async function verifyLesson(doc: HlDocument, versionId: string, out: GeneratorOu
   if (shots.some((s) => wordCount(s.on_screen_text) > 8)) flags.add("on_screen_text_too_long");
   if (shots.length > 0 && (shots.length < 2 || shots.length > 4)) flags.add("video_shot_count");
   if (shots.length === 0) flags.add("no_video");
+  // The lesson's numbers must appear in the clauses it cites (key points and shots); unknown refs are already flagged.
+  const citedIds = new Set([...keyPoints.map((k) => k.stable_id), ...shots.map((s) => s.stable_id)].filter((id) => id !== "unknown"));
+  const citedClauses = clauses.filter((c) => citedIds.has(c.stableId));
+  if (citedClauses.length > 0) {
+    const lessonText = [out.lesson.title, ...keyPoints.map((k) => k.text), ...shots.map((s) => s.on_screen_text), ...shots.map((s) => s.narration ?? "")].join("\n");
+    if (numbersNotInSource(lessonText, citedClauses.map((c) => c.quote).join("\n")).length > 0) flags.add("number_not_in_source");
+  }
   const verdict = await judge(
     doc,
     versionId,
@@ -383,8 +454,8 @@ export async function buildPackage(doc: HlDocument, procedure: Procedure, clause
 
 /** Re-runs the gate on a human-edited question: quote check, shape rules, and the judge. */
 export async function verifyEditedQuestion(doc: HlDocument, versionId: string, payload: QuestionPayload, quote: string, clause: Clause): Promise<{ flags: string[]; judgeReason: string }> {
-  const flags = [...checkQuestionShape(payload)];
-  if (!quoteInClause(quote, clause.quote)) flags.push("quote_not_found");
+  const flags = [...checkQuestionShape(payload), ...quoteFlags(quote, clause.quote)];
+  if (numbersNotInSource(questionRuleText(payload), clause.quote).length > 0) flags.push("number_not_in_source");
   const correct = payload.options.filter((o) => o.correct).map((o) => o.text);
   const verdict = await judge(
     doc,

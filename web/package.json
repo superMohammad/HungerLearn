@@ -13,6 +13,8 @@
     "test": "tsx --test src/lib/*.test.ts",
     "test:db": "tsx --conditions=react-server --test --test-concurrency=1 db/tests/*.test.ts",
     "eval:generation": "tsx --env-file=.env.local --conditions=react-server scripts/eval-generation.mts",
+    "titles:translate": "tsx --env-file=.env.local --conditions=react-server scripts/translate-titles.mts",
+    "mastery:recompute": "tsx --env-file=.env.local --conditions=react-server scripts/recompute-mastery.mts",
     "report:cost-time": "tsx --env-file=.env.local --conditions=react-server scripts/report-cost-time.mts"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { LangSwitch } from "@/components/lang-switch";
 import { DICTIONARIES, otherLanguage } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
@@ -12,8 +12,7 @@ export function Logo({ size }: { size: "sm" | "lg" }) {
   const width = Math.round((height * 448) / 184);
   return (
     <span className="inline-flex">
-      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block dark:hidden" />
-      <Image src="/brand/hungerlearn-logo-light.png" alt="HungerLearn" width={width} height={height} className="hidden dark:block" />
+      <Image src="/brand/hungerlearn-logo.png" alt="HungerLearn" width={width} height={height} className="block" />
     </span>
   );
 }
@@ -23,11 +22,12 @@ export type NavLink = { href: string; label: string };
 /**
  * Site header, sticky, never wraps; the nav scrolls sideways on narrow screens. The logo always sits
  * at the top right: first child in RTL, and the row is reversed in LTR (the nav keeps its own order).
+ * `persona` (the account menu: name, then sign out) streams in after the session read; the language switch
+ * is static and sits at the outer edge, next to sign out, in both languages.
  */
 export async function TopBar({ links, persona }: { links: NavLink[]; persona: ReactNode }) {
   const lang = await getLang();
   const t = DICTIONARIES[lang];
-  const other = otherLanguage(lang);
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
       <div className={`mx-auto flex h-16 max-w-7xl flex-nowrap items-center gap-4 px-4 sm:gap-8 sm:px-8 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
@@ -41,9 +41,9 @@ export async function TopBar({ links, persona }: { links: NavLink[]; persona: Re
             </Link>
           ))}
         </nav>
-        <div className="flex shrink-0 items-center gap-2">
-          <LangSwitch to={other} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
-          {persona}
+        <div className={`flex shrink-0 items-center gap-2 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
+          <Suspense fallback={null}>{persona}</Suspense>
+          <LangSwitch to={otherLanguage(lang)} label={t.common.switchLanguage.label} aria={t.common.switchLanguage.aria} />
         </div>
       </div>
     </header>
@@ -82,10 +82,7 @@ export function Meter({ value, total, label }: { value: number; total: number; l
   );
 }
 
-/** Text with only its digit runs in the monospace `.num` style, so Arabic words keep the body font. */
-export function NumText({ text }: { text: string }) {
-  return <>{text.split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <span key={i} className="num">{part}</span> : part))}</>;
-}
+export { NumText } from "@/components/num-text";
 
 export function Pill({ children, tone }: { children: ReactNode; tone: "neutral" | "accent" | "warn" | "brand" }) {
   const tones = {
@@ -109,6 +106,14 @@ export function WarnIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 fill-current">
       <path d="M10 1.5 19 18H1L10 1.5Zm-.9 6v5h1.8v-5H9.1Zm0 6.5v1.8h1.8V14H9.1Z" />
+    </svg>
+  );
+}
+
+export function BadgeIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 fill-current">
+      <path d="M10 1.5 12.3 4l3.3-.4.4 3.3L18.5 9 16.9 12l.4 3.3-3.3.4L12 18.4 9.9 17l-2.6 1.4-1.5-2.7-3.3-.4.4-3.3L1.5 9 3.6 6.9 4 3.6l3.3.4L10 1.5Zm-1 10.6L6.6 9.7 5.5 10.8 9 14.3l5.6-5.6-1.1-1.1L9 12.1Z" />
     </svg>
   );
 }

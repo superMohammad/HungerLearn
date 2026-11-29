@@ -10,6 +10,9 @@ export type Language = (typeof LANGUAGES)[number];
 export const ITEM_STATUSES = ["draft", "verified", "approved", "published", "outdated", "rejected"] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export type ItemKind = "lesson" | "practice" | "exam";
+/** Audit-log actions written to `item_events` by the pipeline and the review flow. */
+export const ITEM_EVENT_ACTIONS = ["generated", "carried_over", "superseded", "approve", "approve_override", "approve_package", "reject", "edit", "retire", "publish"] as const;
+export type ItemEventAction = (typeof ITEM_EVENT_ACTIONS)[number];
 export type PackageStatus = "ok" | "needs_human" | "skipped";
 export type MasteryState = "not_started" | "in_progress" | "mastered" | "needs_refresh";
 export type ClauseStatus = "unchanged" | "moved" | "changed" | "added" | "removed" | "needs_review";
@@ -51,6 +54,8 @@ export type Procedure = {
   procedureKey: string;
   ordinal: number;
   title: string;
+  /** The title in the other UI language (null until translated); shown under the original. */
+  titleTranslation: string | null;
   steps: string[];
   stableIds: string[];
 };
@@ -151,7 +156,10 @@ export type HlDocument = {
 
 export type Learner = {
   learnerId: string;
+  /** English name (required, primary). */
   name: string;
+  /** Optional Arabic name, shown in the Arabic UI. */
+  nameAr: string | null;
   role: Role;
   branch: string;
   language: Language;

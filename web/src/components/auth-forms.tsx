@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef } from "react";
+import { useActionState } from "react";
 import { signInAction, signUpAction, type AuthState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
-import type { AuthErrorKey, DemoAccount } from "@/lib/accounts";
+import type { AuthErrorKey } from "@/lib/accounts";
 import { branchName } from "@/lib/i18n";
 import { BRANCHES, ROLES } from "@/lib/types";
 
@@ -44,87 +44,52 @@ function SubmitButton({ pending, idle, busy }: { pending: boolean; idle: string;
   );
 }
 
-/** Email + password sign-in. Demo accounts fill the form in one tap (password managers and paste still work). */
-export function SignInForm({ demoAccounts, demoPassword }: { demoAccounts: DemoAccount[]; demoPassword: string }) {
+/** Email + password sign-in. Everyone signs up first; no account list or shared password is shown here. */
+export function SignInForm() {
   const t = useDict();
   const [state, action, pending] = useActionState(signInAction, EMPTY);
-  const email = useRef<HTMLInputElement>(null);
-  const password = useRef<HTMLInputElement>(null);
-
-  function fill(account: DemoAccount): void {
-    if (email.current === null || password.current === null) return;
-    email.current.value = account.email;
-    password.current.value = demoPassword;
-    password.current.focus();
-  }
-
   return (
-    <>
-      <form action={action} className="grid gap-5" noValidate>
-        <label className="block text-sm font-semibold">
-          {t.auth.email}
-          <input
-            ref={email}
-            name="email"
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            dir="ltr"
-            required
-            defaultValue={state.values.email}
-            aria-invalid={state.fieldErrors.email !== undefined}
-            aria-describedby="email-error"
-            className={`${field} text-start`}
-            placeholder="name@company.sa"
-          />
-          <FieldError id="email-error" error={state.fieldErrors.email} />
-        </label>
-        <label className="block text-sm font-semibold">
-          {t.auth.password}
-          <input
-            ref={password}
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            dir="ltr"
-            required
-            aria-invalid={state.fieldErrors.password !== undefined}
-            aria-describedby="password-error"
-            className={field}
-          />
-          <FieldError id="password-error" error={state.fieldErrors.password} />
-        </label>
-        <FormError error={state.form} />
-        <SubmitButton pending={pending} idle={t.common.signIn} busy={t.auth.checking} />
-        <p className="text-center text-sm text-ink-soft">
-          {t.auth.noAccount}{" "}
-          <Link href="/signup" className="font-bold text-brand underline-offset-4 hover:underline">
-            {t.auth.createAccountLink}
-          </Link>
-        </p>
-      </form>
-
-      <section aria-labelledby="demo-accounts" className="mt-8 rounded-3xl border border-dashed border-line p-4">
-        <h2 id="demo-accounts" className="text-sm font-bold">{t.auth.demoTitle}</h2>
-        <p className="mt-1 text-xs text-ink-soft">{t.auth.demoBody}</p>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {demoAccounts.map((a) => (
-            <li key={a.email}>
-              <button
-                type="button"
-                onClick={() => fill(a)}
-                className="flex min-h-12 w-full cursor-pointer flex-col items-start justify-center rounded-2xl bg-surface-2 px-3 py-2 text-start transition-colors hover:bg-accent/40"
-              >
-                <span className="text-sm font-semibold" dir="auto">{a.name}</span>
-                <span className="text-xs text-ink-soft">
-                  {a.role === null ? t.common.admin : `${t.labels.roleShort[a.role]} · ${a.branch === null ? "" : branchName(t, a.branch)}`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </>
+    <form action={action} className="grid gap-5" noValidate>
+      <label className="block text-sm font-semibold">
+        {t.auth.email}
+        <input
+          name="email"
+          type="email"
+          autoComplete="email"
+          inputMode="email"
+          dir="ltr"
+          required
+          defaultValue={state.values.email}
+          aria-invalid={state.fieldErrors.email !== undefined}
+          aria-describedby="email-error"
+          className={`${field} text-start`}
+          placeholder="name@company.sa"
+        />
+        <FieldError id="email-error" error={state.fieldErrors.email} />
+      </label>
+      <label className="block text-sm font-semibold">
+        {t.auth.password}
+        <input
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          dir="ltr"
+          required
+          aria-invalid={state.fieldErrors.password !== undefined}
+          aria-describedby="password-error"
+          className={field}
+        />
+        <FieldError id="password-error" error={state.fieldErrors.password} />
+      </label>
+      <FormError error={state.form} />
+      <SubmitButton pending={pending} idle={t.common.signIn} busy={t.auth.checking} />
+      <p className="text-center text-sm text-ink-soft">
+        {t.auth.noAccount}{" "}
+        <Link href="/signup" className="font-bold text-brand underline-offset-4 hover:underline">
+          {t.auth.createAccountLink}
+        </Link>
+      </p>
+    </form>
   );
 }
 
@@ -151,9 +116,14 @@ export function SignUpForm() {
         <FieldError id="role-error" error={state.fieldErrors.role} />
       </fieldset>
       <label className="block text-sm font-semibold">
-        {t.auth.name}
-        <input name="name" dir="auto" autoComplete="name" required defaultValue={state.values.name} aria-invalid={state.fieldErrors.name !== undefined} aria-describedby="name-error" className={field} />
-        <FieldError id="name-error" error={state.fieldErrors.name} />
+        {t.auth.nameEn}
+        <input name="nameEn" dir="ltr" lang="en" autoComplete="name" required defaultValue={state.values.nameEn} aria-invalid={state.fieldErrors.nameEn !== undefined} aria-describedby="name-en-error" className={`${field} text-start`} placeholder="Fahad Alotaibi" />
+        <FieldError id="name-en-error" error={state.fieldErrors.nameEn} />
+      </label>
+      <label className="block text-sm font-semibold">
+        {t.auth.nameAr} <span className="font-normal text-ink-soft">{t.auth.optional}</span>
+        <input name="nameAr" dir="rtl" lang="ar" defaultValue={state.values.nameAr} aria-invalid={state.fieldErrors.nameAr !== undefined} aria-describedby="name-ar-error" className={field} placeholder="فهد العتيبي" />
+        <FieldError id="name-ar-error" error={state.fieldErrors.nameAr} />
       </label>
       <label className="block text-sm font-semibold">
         {t.auth.branch}

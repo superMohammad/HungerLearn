@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { askAction, type AskState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
+import { answerCell } from "@/lib/i18n";
 
 const INITIAL: AskState = { kind: "idle" };
 
@@ -13,7 +14,15 @@ export function AskBox() {
   const [state, action, pending] = useActionState(askAction, INITIAL);
   return (
     <div>
-      <form action={action} className="flex flex-wrap gap-2">
+      <form
+        action={action}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          startTransition(() => action(new FormData(form)));
+        }}
+        className="flex flex-wrap gap-2"
+      >
         <label htmlFor="question" className="sr-only">{a.label}</label>
         <input
           id="question"
@@ -31,7 +40,15 @@ export function AskBox() {
       <p className="mt-2 text-xs text-ink-soft">{a.hint(a.examples[1])}</p>
       <div aria-live="polite" className="mt-4">
         {state.kind === "error" ? (
-          <p className="rounded-2xl bg-ember-bg p-4 text-sm text-ember" dir="auto">{state.message}</p>
+          <div className="rounded-2xl bg-ember-bg p-4 text-sm text-ember">
+            <p role="alert">{state.key === "askLength" ? t.errors.askLength : t.errors.ask}</p>
+            {state.detail !== "" ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs">{t.errors.technical}</summary>
+                <code className="mt-2 block overflow-x-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 text-xs text-ink" dir="ltr">{state.detail}</code>
+              </details>
+            ) : null}
+          </div>
         ) : null}
         {state.kind === "ok" ? (
           <div className="grid gap-3">
@@ -47,7 +64,7 @@ export function AskBox() {
                   <tbody>
                     {state.result.rows.map((r, i) => (
                       <tr key={i} className="border-t border-line">
-                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{v}</span></td>)}
+                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{answerCell(t, v)}</span></td>)}
                       </tr>
                     ))}
                   </tbody>

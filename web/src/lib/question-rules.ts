@@ -16,6 +16,15 @@ export function checkQuestionShape(q: QuestionPayload): string[] {
   return flags;
 }
 
+/**
+ * The text that states the rule a question teaches: the correct options, the correct order and the feedback.
+ * The scene, the prompt and the incorrect options (distractors) are left out, so a deliberately wrong number
+ * in a distractor or a scenario is never read as a claim the source must support. Used by the number check.
+ */
+export function questionRuleText(payload: QuestionPayload): string {
+  return [...payload.options.filter((o) => o.correct).map((o) => o.text), ...payload.correct_order, payload.feedback].join("\n");
+}
+
 /** Rule 7: the exam must test with different formats than practice. */
 export function repeatedExamFormats(practice: QuestionFormat[], exam: QuestionFormat[]): QuestionFormat[] {
   return exam.filter((f) => practice.includes(f));

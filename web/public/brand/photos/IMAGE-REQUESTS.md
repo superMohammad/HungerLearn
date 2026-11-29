@@ -11,7 +11,7 @@ General rules for every image:
 
 | File | Size (px) | Where it shows |
 |---|---|---|
-| `auth.webp` | 1200 × 1600 (portrait) | Left brand panel of `/signin` and `/signup`, at 35% opacity over deep brown |
+| `auth.webp` | 1200 × 1600 (portrait) | Brand panel of `/signin` and `/signup`, full photo under a light scrim |
 | `lesson-frame.webp` | 900 × 1100 | The video area inside the phone mock-up in the landing hero |
 | `role-courier.webp` | 1600 × 1000 | "مندوبو التوصيل" card on the landing page |
 | `role-employee.webp` | 1600 × 1000 | "موظفو العمليات والدعم" card |

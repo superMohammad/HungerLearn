@@ -563,7 +563,7 @@ export const en: Dict = {
     links: "Links",
     noLinks: "No links yet.",
     expires: "Expires",
-    views: (n: number) => (n === 1 ? "1 view" : `${n} views`),
+    views: (n: number) => (n === 1 ? "opened once" : `opened ${n} times`),
     state: { active: "Active", expired: "Expired", revoked: "Revoked" },
     revoke: "Revoke",
     revoking: "Revoking…",

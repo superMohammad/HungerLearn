@@ -1,3 +1,4 @@
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
@@ -569,6 +570,20 @@ test.describe("F10 share a lesson by link: create, open without an account, revo
       // Nothing leads into the app: no link at all, and no learner data.
       await expect(visitor.locator("a")).toHaveCount(0);
       await expect(visitor.locator("video")).toHaveAttribute("src", /\/api\/share\/[A-Za-z0-9_-]{43}\/video$/);
+      // The live video route: a small stand-in file at the fixture's video path (no MP4 is rendered off the GPU
+      // machine), fetched by range like a player does, carries the share headers.
+      const videoPath = new URL(shareUrl).pathname.replace("/s/", "/api/share/") + "/video";
+      const standIn = path.join(process.env.MEDIA_OUT_DIR ?? "", `${fixtures.byRole.courier.documentId}.mp4`);
+      await writeFile(standIn, Buffer.from("e2e stand-in video"));
+      try {
+        const live = await visitor.request.get(videoPath, { headers: { range: "bytes=0-1" } });
+        expect(live.status()).toBe(206);
+        expect(live.headers()["cache-control"]).toBe("private, no-store");
+        expect(live.headers()["referrer-policy"]).toBe("no-referrer");
+        expect(live.headers()["x-robots-tag"]).toContain("noindex");
+      } finally {
+        await rm(standIn, { force: true });
+      }
       await visitor.screenshot({ path: test.info().outputPath(`shared-lesson-${lang}.png`), fullPage: true });
 
       await page.reload();
@@ -582,7 +597,7 @@ test.describe("F10 share a lesson by link: create, open without an account, revo
       await visitor.goto(shareUrl);
       await expect(visitor.getByText(t.errors.notFound)).toBeVisible();
       await expect(visitor.getByRole("heading", { level: 1 })).toHaveCount(0);
-      const video = await visitor.request.get(`${new URL(shareUrl).pathname.replace("/s/", "/api/share/")}/video`);
+      const video = await visitor.request.get(videoPath);
       expect(video.status()).toBe(404);
       const garbage = await visitor.request.get("/api/share/not-a-token/video");
       expect(garbage.status()).toBe(404);

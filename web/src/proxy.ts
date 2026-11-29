@@ -13,6 +13,8 @@ export function proxy(request: NextRequest): NextResponse {
   const [, first, ...rest] = pathname.split("/");
   if (isLanguage(first)) {
     const response = NextResponse.redirect(new URL(`/${rest.join("/")}${search}`, request.url));
+    // /en/s/<token> redirects to /s/<token>: the Location carries the token, so the share headers apply here too.
+    if (rest[0] === "s") for (const [name, value] of Object.entries(SHARE_HEADERS)) response.headers.set(name, value);
     response.cookies.set(LANG_COOKIE, first, { path: "/", maxAge: ONE_YEAR_SECONDS, sameSite: "lax" });
     return response;
   }

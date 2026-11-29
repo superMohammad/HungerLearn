@@ -3,6 +3,7 @@
 import { startTransition, useActionState } from "react";
 import { askAction, type AskState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
+import { answerCell } from "@/lib/i18n";
 
 const INITIAL: AskState = { kind: "idle" };
 
@@ -63,7 +64,7 @@ export function AskBox() {
                   <tbody>
                     {state.result.rows.map((r, i) => (
                       <tr key={i} className="border-t border-line">
-                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{v}</span></td>)}
+                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{answerCell(t, state.result.columns[j], v)}</span></td>)}
                       </tr>
                     ))}
                   </tbody>

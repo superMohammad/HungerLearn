@@ -30,6 +30,17 @@ export function branchName(dict: Dict, branch: string): string {
 }
 
 /**
+ * One cell of a readiness answer in the UI language: the stored state, role and branch values (readiness_v's
+ * codes such as `mastered`) become their labels; unknown values and every other column are shown as stored. Pure.
+ */
+export function answerCell(dict: Dict, column: string, value: string): string {
+  if (column === "state" && value in dict.labels.mastery) return dict.labels.mastery[value as keyof Dict["labels"]["mastery"]];
+  if (column === "role" && value in dict.labels.role) return dict.labels.role[value as keyof Dict["labels"]["role"]];
+  if (column === "branch") return branchName(dict, value);
+  return value;
+}
+
+/**
  * Display name for an audit actor: the system actors are translated, an admin (`admin:<email>`) is shown by
  * their email, and any other actor (e.g. legacy demo data such as `trainer:demo`) is shown as stored. Pure.
  */

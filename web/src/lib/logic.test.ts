@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { composeQuestion, composeScreen, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, repeatedExamFormats, shuffledSteps } from "./question-rules";
-import { actorLabel, DICTIONARIES } from "./i18n";
+import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
 import { joinOptionTexts, joinOrderedSteps, normalizeText, quoteInClause, textDirection } from "./text";
@@ -383,3 +383,17 @@ test("docproc issues: the stored JSONB is validated; a missing page becomes null
   assert.deepEqual(parseDocprocIssues(null), []);
   assert.throws(() => parseDocprocIssues([{ kind: "made_up", detail: "d" }]));
 });
+
+test("answerCell: readiness answers show states, roles and branches in the UI language (#39)", () => {
+  assert.equal(answerCell(DICTIONARIES.ar, "state", "mastered"), DICTIONARIES.ar.labels.mastery.mastered);
+  assert.equal(answerCell(DICTIONARIES.en, "state", "not_started"), "Not started");
+  assert.equal(answerCell(DICTIONARIES.en, "role", "courier"), "Delivery courier");
+  assert.equal(answerCell(DICTIONARIES.ar, "role", "partner"), DICTIONARIES.ar.labels.role.partner);
+  assert.equal(answerCell(DICTIONARIES.en, "branch", "فرع حي الملقا"), "Al Malqa branch");
+  assert.equal(answerCell(DICTIONARIES.en, "branch", "فرع جديد"), "فرع جديد");
+  // Unknown values and other columns stay as stored; a name is never translated.
+  assert.equal(answerCell(DICTIONARIES.en, "state", "archived"), "archived");
+  assert.equal(answerCell(DICTIONARIES.en, "name", "mastered"), "mastered");
+  assert.equal(answerCell(DICTIONARIES.en, "count", "3"), "3");
+});
+

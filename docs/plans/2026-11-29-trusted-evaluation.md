@@ -1,5 +1,7 @@
 # W6 · More trusted evaluation: hard publication gate, number check, independent judge, judge eval
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "if something need approve you do it … finish everything so nothing left to do"; the agent wrote this line on his instruction)
+
 **Risk tier:** Enhanced. Generation and verification pipeline change in `web/`, two stacked PRs. No schema or migration change, no prompt text change for the generator.
 
 ## Problem

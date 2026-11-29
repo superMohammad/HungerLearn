@@ -167,6 +167,7 @@ test.describe("F03 upload: expected failures are one short translated sentence",
       // Scoped to the upload form: the header has its own submit (sign-out) and Next adds a route-announcer alert.
       const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
       await form.locator('input[name="title"]').fill("Verify upload message");
+      await form.locator("details summary").click(); // the ID field lives under "Advanced options"
       await form.locator('input[name="documentId"]').fill(`verify-upload-message-${lang}`);
       await form.locator('input[name="file"]').setInputFiles({ name: "notes.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
       await form.locator('button[type="submit"]').click();
@@ -189,6 +190,7 @@ test.describe("F03 upload: expected failures are one short translated sentence",
       await expect(page).toHaveURL(/\/admin$/);
       const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
       await form.locator('input[name="title"]').fill("x".repeat(201));
+      await form.locator("details summary").click(); // the ID field lives under "Advanced options"
       await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
       await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(5 * 1024 * 1024, "a") });
       await form.locator('button[type="submit"]').click();
@@ -201,6 +203,7 @@ test.describe("F03 upload: expected failures are one short translated sentence",
       await expect(page).toHaveURL(/\/admin$/);
       const form = page.locator("form").filter({ has: page.locator('input[name="documentId"]') });
       await form.locator('input[name="title"]').fill("Verify upload size");
+      await form.locator("details summary").click(); // the ID field lives under "Advanced options"
       await form.locator('input[name="documentId"]').fill(`verify-upload-size-${lang}`);
       await form.locator('input[name="file"]').setInputFiles({ name: "manual.txt", mimeType: "text/plain", buffer: Buffer.alloc(25 * 1024 * 1024, "a") });
       await form.locator('button[type="submit"]').click();

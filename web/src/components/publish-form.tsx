@@ -25,7 +25,7 @@ export function PublishForm({ documentId, versionId, approved }: { documentId: s
       className="mt-3"
     >
       <button type="submit" disabled={approved === 0 || pending} aria-busy={pending} className="min-h-11 w-full cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-50">
-        {d.publish(approved)}
+        {pending ? d.publishing : d.publish(approved)}
       </button>
       {confirmed ? (
         <p className="mt-2 rounded-2xl bg-surface-2 p-3 text-sm font-medium text-ink-soft">

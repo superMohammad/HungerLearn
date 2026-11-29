@@ -83,7 +83,22 @@ Post-demo feedback (2026-11-28): "evaluation more trusted". What the v3 run (65 
 
 - **Reading:** the judge rarely flags a true quote, and misses about 1 in 20 planted errors. The misses are on numbers and negations, which is where the deterministic gates of PR 1 help: `number_not_in_source` and the quote check.
 - **Caveat:** the sample is small (7 number cases), so these are a baseline, not a guarantee.
-- **Next:** set `LLM_JUDGE_MODEL` to a second model and re-run, to measure independence.
+### Second model: Qwen judges (2026-11-29)
+
+The same command and the same six originals, with `LLM_JUDGE_MODEL=qwen4-max` (Alibaba Model Studio, OpenAI-compatible endpoint). The generator is gemma4, so `judge_independent: true`.
+
+| Cases | Total | Caught (TP) | Missed (FN) | False alarm (FP) | Precision | Recall | Accuracy |
+|---|---|---|---|---|---|---|---|
+| All | 109 | 46 | 1 | 0 | 100 % | 97.9 % | 99.1 % |
+| Gold quotes (supported) | 62 | – | – | 0 | – | – | 100 % |
+| Number swap | 7 | 6 | 1 | 0 | 100 % | 85.7 % | 85.7 % |
+| Negation | 13 | 13 | 0 | 0 | 100 % | 100 % | 100 % |
+| Actor swap | 27 | 27 | 0 | 0 | 100 % | 100 % | 100 % |
+| Arabic | 52 | 20 | 1 | 0 | 100 % | 95.2 % | 98.1 % |
+| English | 57 | 26 | 0 | 0 | 100 % | 100 % | 100 % |
+
+- **Reading:** the independent judge catches the negation gemma4 missed, and still never flags a true quote. Both judges miss one Arabic number swap, which is what the deterministic `number_not_in_source` check is for.
+- **Used:** the v3 training was re-generated with this split (gemma4 writes, Qwen judges): 289 judge calls on 65 packages.
 
 ## Rollback
 

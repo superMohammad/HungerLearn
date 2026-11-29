@@ -82,10 +82,24 @@ export async function createTrainingSession(input: CreateSessionInput): Promise<
   throw new Error(`Could not draw a free join code after ${CODE_ATTEMPTS} attempts`, { cause: lastError });
 }
 
-export async function getTrainingSession(sessionId: string): Promise<TrainingSession> {
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True when the text can be a session id; anything else is refused before it reaches Postgres. */
+export function isSessionId(text: string): boolean {
+  return UUID_SHAPE.test(text);
+}
+
+/** The session with this id, or null when the id is malformed or unknown (the page shows not-found). */
+export async function findTrainingSession(sessionId: string): Promise<TrainingSession | null> {
+  if (!isSessionId(sessionId)) return null;
   const rows = await sql()<SessionRow[]>`SELECT ${sql().unsafe(SESSION_COLUMNS)} FROM training_sessions WHERE id = ${sessionId}`;
-  if (rows.length === 0) throw new Error(`Unknown training session id=${sessionId}`);
-  return toSession(rows[0]);
+  return rows.length === 0 ? null : toSession(rows[0]);
+}
+
+export async function getTrainingSession(sessionId: string): Promise<TrainingSession> {
+  const session = await findTrainingSession(sessionId);
+  if (session === null) throw new Error(`Unknown training session id=${sessionId}`);
+  return session;
 }
 
 export type SessionSummary = TrainingSession & { documentTitle: string; members: number };
@@ -120,11 +134,14 @@ export async function joinTrainingSession(learner: Learner, typedCode: string): 
   return { ok: true, sessionId: rows[0].id };
 }
 
-/** The live board of a session, from mastery and confident-wrong answers on the document's current version's keys. */
+/**
+ * The live board of a session: each member's mastery state per session procedure, and their confident-wrong
+ * answers on those procedure keys across all versions of the document (the same count readiness_v reports).
+ */
 export async function sessionBoard(session: TrainingSession): Promise<Board> {
   const [members, mastery, wrong] = await Promise.all([
-    sql()<{ learner_id: string; name: string }[]>`
-      SELECT l.learner_id, l.name FROM session_members m JOIN learners l ON l.learner_id = m.learner_id WHERE m.session_id = ${session.id}`,
+    sql()<{ learner_id: string; name: string; name_ar: string | null }[]>`
+      SELECT l.learner_id, l.name, l.name_ar FROM session_members m JOIN learners l ON l.learner_id = m.learner_id WHERE m.session_id = ${session.id}`,
     sql()<{ learner_id: string; procedure_key: string; state: MasteryState }[]>`
       SELECT ma.learner_id, ma.procedure_key, ma.state FROM mastery ma JOIN session_members m ON m.learner_id = ma.learner_id
       WHERE m.session_id = ${session.id} AND ma.document_id = ${session.documentId} AND ma.procedure_key = ANY(${session.procedureKeys})`,
@@ -136,7 +153,7 @@ export async function sessionBoard(session: TrainingSession): Promise<Board> {
   ]);
   return buildBoard({
     procedureKeys: session.procedureKeys,
-    members: members.map((m) => ({ learnerId: m.learner_id, name: m.name })),
+    members: members.map((m) => ({ learnerId: m.learner_id, name: { en: m.name, ar: m.name_ar } })),
     mastery: mastery.map((m) => ({ learnerId: m.learner_id, procedureKey: m.procedure_key, state: m.state })),
     confidentWrong: wrong.map((w) => ({ learnerId: w.learner_id, procedureKey: w.procedure_key, count: w.count })),
   });
@@ -163,4 +180,23 @@ export async function learnerOpenSessions(learnerId: string): Promise<LearnerSes
     WHERE m.learner_id = ${learnerId} AND s.status = 'open'
     ORDER BY s.opened_at DESC`;
   return rows.map((r) => ({ id: r.id, title: r.title, documentId: r.document_id, procedureKeys: r.procedure_keys }));
+}
+
+export type SessionDocument = { documentId: string; title: string; procedures: { key: string; title: string }[] };
+
+/** Manuals with published training on their current version, with those procedures (the only ones worth a session). */
+export async function sessionDocuments(): Promise<SessionDocument[]> {
+  const rows = await sql()<{ document_id: string; doc_title: string; procedure_key: string; title: string }[]>`
+    SELECT d.document_id, d.title AS doc_title, p.procedure_key, p.title
+    FROM hl_documents d JOIN procedures p ON p.document_id = d.document_id AND p.version_id = d.current_version_id
+    WHERE EXISTS (SELECT 1 FROM training_items i WHERE i.document_id = p.document_id AND i.version_id = p.version_id
+                    AND i.procedure_key = p.procedure_key AND i.status = 'published')
+    ORDER BY d.created_at DESC, p.ordinal`;
+  const byDoc = new Map<string, SessionDocument>();
+  for (const r of rows) {
+    const doc = byDoc.get(r.document_id) ?? { documentId: r.document_id, title: r.doc_title, procedures: [] };
+    doc.procedures.push({ key: r.procedure_key, title: r.title });
+    byDoc.set(r.document_id, doc);
+  }
+  return [...byDoc.values()];
 }

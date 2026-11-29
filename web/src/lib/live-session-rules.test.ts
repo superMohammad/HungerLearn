@@ -37,7 +37,7 @@ test("join attempts are limited to 5 per minute per account; older attempts fall
 test("the board has one row per member and one cell per session procedure, in session order", () => {
   const input: BoardInput = {
     procedureKeys: ["p1", "p2"],
-    members: [{ learnerId: "HL-2", name: "Sara" }, { learnerId: "HL-1", name: "Fahad" }],
+    members: [{ learnerId: "HL-2", name: { en: "Sara", ar: "سارة" } }, { learnerId: "HL-1", name: { en: "Fahad", ar: null } }],
     mastery: [{ learnerId: "HL-1", procedureKey: "p2", state: "mastered" }, { learnerId: "HL-2", procedureKey: "p1", state: "in_progress" }],
     confidentWrong: [{ learnerId: "HL-2", procedureKey: "p1", count: 2 }],
   };

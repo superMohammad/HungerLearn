@@ -1,21 +1,24 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { closeSessionAction } from "@/app/session-actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ensureAdmin } from "@/components/guard";
 import { PendingButton } from "@/components/session-forms";
 import { CheckIcon, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
-import { getDict } from "@/lib/i18n-server";
+import { getDict, getLang } from "@/lib/i18n-server";
 import type { Board } from "@/lib/live-session-rules";
-import { getTrainingSession, sessionBoard } from "@/lib/live-sessions";
+import { findTrainingSession, sessionBoard } from "@/lib/live-sessions";
+import { nameFor } from "@/lib/names";
 import { getDocument, listProcedures } from "@/lib/repo";
 
 async function SessionDetail({ params }: { params: PageProps<"/[lang]/admin/sessions/[id]">["params"] }) {
   const { id } = await params;
   await connection();
   await ensureAdmin();
-  const [t, session] = await Promise.all([getDict(), getTrainingSession(id)]);
+  const [t, lang, session] = await Promise.all([getDict(), getLang(), findTrainingSession(id)]);
+  if (session === null) notFound();
   const s = t.sessions;
   const doc = await getDocument(session.documentId);
   const titles = new Map(
@@ -23,8 +26,8 @@ async function SessionDetail({ params }: { params: PageProps<"/[lang]/admin/sess
   );
   const open = session.status === "open";
   // An open session shows the live board; a closed one shows the board frozen when it closed.
-  if (!open && session.snapshot === null) throw new Error(`Closed training session ${session.id} has no snapshot (the CHECK in migration 007 forbids this)`);
-  const board: Board = session.snapshot === null || open ? await sessionBoard(session) : session.snapshot;
+  const board: Board | null = open ? await sessionBoard(session) : session.snapshot;
+  if (board === null) throw new Error(`Closed training session ${session.id} has no snapshot (the CHECK in migration 007 forbids this)`);
   const close = closeSessionAction.bind(null, session.id);
   return (
     <>
@@ -64,7 +67,7 @@ async function SessionDetail({ params }: { params: PageProps<"/[lang]/admin/sess
             <tbody>
               {board.rows.map((r) => (
                 <tr key={r.learnerId} className="border-b border-line last:border-0">
-                  <td className="p-3 font-medium"><span dir="auto">{r.name}</span></td>
+                  <td className="p-3 font-medium"><span dir="auto">{nameFor(r.name, lang)}</span></td>
                   {r.cells.map((c) => (
                     <td key={c.procedureKey} className="p-3">
                       <Pill tone={c.state === "mastered" ? "brand" : c.state === "needs_refresh" ? "warn" : "neutral"}>

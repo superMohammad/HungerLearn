@@ -2,28 +2,10 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ensureAdmin } from "@/components/guard";
-import { CreateSessionForm, type SessionDocument } from "@/components/session-forms";
+import { CreateSessionForm } from "@/components/session-forms";
 import { Card, PageHeader, Pill, Skeleton } from "@/components/ui";
-import { sql } from "@/lib/db";
 import { getDict } from "@/lib/i18n-server";
-import { listTrainingSessions } from "@/lib/live-sessions";
-
-/** Manuals with published training on their current version, with those procedures (the only ones worth a session). */
-async function sessionDocuments(): Promise<SessionDocument[]> {
-  const rows = await sql()<{ document_id: string; doc_title: string; procedure_key: string; title: string }[]>`
-    SELECT d.document_id, d.title AS doc_title, p.procedure_key, p.title
-    FROM hl_documents d JOIN procedures p ON p.document_id = d.document_id AND p.version_id = d.current_version_id
-    WHERE EXISTS (SELECT 1 FROM training_items i WHERE i.document_id = p.document_id AND i.version_id = p.version_id
-                    AND i.procedure_key = p.procedure_key AND i.status = 'published')
-    ORDER BY d.created_at DESC, p.ordinal`;
-  const byDoc = new Map<string, SessionDocument>();
-  for (const r of rows) {
-    const doc = byDoc.get(r.document_id) ?? { documentId: r.document_id, title: r.doc_title, procedures: [] };
-    doc.procedures.push({ key: r.procedure_key, title: r.title });
-    byDoc.set(r.document_id, doc);
-  }
-  return [...byDoc.values()];
-}
+import { listTrainingSessions, sessionDocuments } from "@/lib/live-sessions";
 
 async function SessionsContent() {
   await connection();

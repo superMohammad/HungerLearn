@@ -4,11 +4,11 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { createSessionAction, joinSessionAction, type SessionFormState } from "@/app/session-actions";
 import { useDict } from "@/components/i18n-provider";
+import type { SessionDocument } from "@/lib/live-sessions";
 
 const IDLE: SessionFormState = { error: null, joined: false };
 const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
 
-export type SessionDocument = { documentId: string; title: string; procedures: { key: string; title: string }[] };
 
 function SessionError({ error }: { error: SessionFormState["error"] }) {
   const t = useDict();

@@ -608,3 +608,62 @@ test.describe("F10 share a lesson by link: create, open without an account, revo
     });
   }
 });
+
+test.describe("F11 team knowledge base: ask, review, answer, promote", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`a courier asks a question; it shows only after review; the trainer's answer reaches the team and can be promoted (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F11 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      const k = t.knowledge;
+      const { documentId, procedureKey } = fixtures.byRole.courier;
+      // Markup in a post must show as text, never as HTML.
+      const question = `<b>F11 ${lang}</b> what if the restaurant is closed? ${Date.now()}`;
+      const answer = `Call support and wait for their decision (${lang}).`;
+
+      await useLanguage(page, lang);
+      await signUpFresh(page, "courier", `f11-${lang}`);
+      await page.goto(`/learn/${documentId}/${procedureKey}`);
+      const section = page.locator("section[aria-labelledby='team-knowledge']");
+      await section.locator('textarea[name="body"]').fill(question);
+      await section.locator('button[type="submit"]').click();
+      await expect(section.getByText(k.sent)).toBeVisible();
+      await expect(section.getByText(question)).toBeVisible();
+      await expect(section.getByText(k.pendingTitle)).toBeVisible();
+      const learnerUrl = page.url();
+
+      // The admin reviews it in a separate browser context.
+      const adminContext = await page.context().browser()?.newContext({ baseURL: new URL(learnerUrl).origin, locale: "ar-SA" });
+      if (adminContext === undefined) throw new Error("no browser for the admin context");
+      const admin = await adminContext.newPage();
+      await useLanguage(admin, lang);
+      await signIn(admin, ADMIN_EMAIL);
+      await expect(admin).toHaveURL(/\/admin$/);
+      await admin.goto("/admin/knowledge");
+      const card = admin.locator("li").filter({ hasText: question });
+      await card.getByRole("button", { name: k.admin.approve }).click();
+      await expect(card.getByRole("button", { name: k.admin.approve })).toHaveCount(0);
+      await card.locator('textarea[name="body"]').fill(answer);
+      await card.getByRole("button", { name: k.admin.sendAnswer }).click();
+      await expect(card.getByText(answer)).toBeVisible();
+      await card.getByRole("button", { name: k.admin.promote }).click();
+      await expect(card.getByText(k.admin.promoted)).toBeVisible();
+      // The document page's "feedback for the next version" needs docproc's tables, which the disposable e2e
+      // database lacks; db/tests/knowledge.test.ts covers promotedFeedback, and the PR shows it on the dev database.
+      await adminContext.close();
+
+      await page.reload();
+      await expect(section.getByText(question)).toBeVisible();
+      await expect(section.getByText(answer)).toBeVisible();
+      await expect(section.locator("b")).toHaveCount(0);
+      // Learners never see who wrote a post (the admin page does).
+      await expect(section.getByText("Verify courier")).toHaveCount(0);
+      await expect(section.getByText(k.pendingTitle)).toHaveCount(0);
+      await section.screenshot({ path: test.info().outputPath(`learner-knowledge-${lang}.png`) });
+    });
+  }
+});

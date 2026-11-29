@@ -14,6 +14,7 @@ import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems
 import type { Dict } from "@/lib/i18n";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
+import { promotedFeedback } from "@/lib/knowledge";
 import type { ClauseStatus, TrainingItem, TrainingPackage } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 import { flagLabel, isKnownFlag } from "@/lib/user-messages";
@@ -63,7 +64,7 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   await ensureAdmin();
   const [doc, t, lang] = await Promise.all([getDocument(documentId), getDict(), getLang()]);
   const d = t.admin.doc;
-  const [versions, jobs] = await Promise.all([listVersions(documentId), listJobs(documentId)]);
+  const [versions, jobs, feedback] = await Promise.all([listVersions(documentId), listJobs(documentId), promotedFeedback(documentId)]);
   const running = jobs.some((j) => j.status === "running");
   const versionId = doc.currentVersionId ?? versions.at(-1)?.versionId ?? null;
   const [clauses, procedures, packages, items, report] =
@@ -271,6 +272,21 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
           );
         })}
       </ol>
+      {feedback.length > 0 ? (
+        <section className="mt-8 rounded-3xl border border-line border-t-4 border-t-accent bg-surface p-5" aria-labelledby="next-version-feedback">
+          <h2 id="next-version-feedback" className="text-lg font-bold">{t.knowledge.feedback.title}</h2>
+          <p className="mb-3 text-sm text-ink-soft">{t.knowledge.feedback.intro}</p>
+          <ul className="grid gap-3">
+            {feedback.map((f) => (
+              <li key={f.answerId} className="rounded-2xl bg-surface-2 p-4">
+                <p className="text-xs font-semibold text-ink-soft"><bdi>{procedures.find((p) => p.procedureKey === f.procedureKey)?.title ?? f.procedureKey}</bdi></p>
+                <p className="mt-1"><span className="font-semibold">{t.knowledge.feedback.question}: </span><span dir="auto">{f.question}</span></p>
+                <p className="mt-1"><span className="font-semibold">{t.knowledge.feedback.answer}: </span><span dir="auto">{f.answer}</span></p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }

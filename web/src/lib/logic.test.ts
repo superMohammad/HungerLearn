@@ -384,16 +384,15 @@ test("docproc issues: the stored JSONB is validated; a missing page becomes null
   assert.throws(() => parseDocprocIssues([{ kind: "made_up", detail: "d" }]));
 });
 
-test("answerCell: readiness answers show states, roles and branches in the UI language (#39)", () => {
-  assert.equal(answerCell(DICTIONARIES.ar, "state", "mastered"), DICTIONARIES.ar.labels.mastery.mastered);
-  assert.equal(answerCell(DICTIONARIES.en, "state", "not_started"), "Not started");
-  assert.equal(answerCell(DICTIONARIES.en, "role", "courier"), "Delivery courier");
-  assert.equal(answerCell(DICTIONARIES.ar, "role", "partner"), DICTIONARIES.ar.labels.role.partner);
-  assert.equal(answerCell(DICTIONARIES.en, "branch", "فرع حي الملقا"), "Al Malqa branch");
-  assert.equal(answerCell(DICTIONARIES.en, "branch", "فرع جديد"), "فرع جديد");
-  // Unknown values and other columns stay as stored; a name is never translated.
-  assert.equal(answerCell(DICTIONARIES.en, "state", "archived"), "archived");
-  assert.equal(answerCell(DICTIONARIES.en, "name", "mastered"), "mastered");
-  assert.equal(answerCell(DICTIONARIES.en, "count", "3"), "3");
+test("answerCell: readiness answers show states, roles and branches in the UI language, renamed columns too (#39)", () => {
+  assert.equal(answerCell(DICTIONARIES.ar, "mastered"), DICTIONARIES.ar.labels.mastery.mastered);
+  assert.equal(answerCell(DICTIONARIES.en, "not_started"), "Not started");
+  assert.equal(answerCell(DICTIONARIES.en, "courier"), "Delivery courier");
+  assert.equal(answerCell(DICTIONARIES.ar, "partner"), DICTIONARIES.ar.labels.role.partner);
+  assert.equal(answerCell(DICTIONARIES.en, "فرع حي الملقا"), "Al Malqa branch");
+  // Names, numbers, unknown codes and inherited object keys stay as stored.
+  assert.equal(answerCell(DICTIONARIES.en, "فرع جديد"), "فرع جديد");
+  assert.equal(answerCell(DICTIONARIES.en, "Fahad Alotaibi"), "Fahad Alotaibi");
+  assert.equal(answerCell(DICTIONARIES.en, "3"), "3");
+  assert.equal(answerCell(DICTIONARIES.en, "toString"), "toString");
 });
-

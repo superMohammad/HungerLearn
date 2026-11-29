@@ -64,7 +64,7 @@ export function AskBox() {
                   <tbody>
                     {state.result.rows.map((r, i) => (
                       <tr key={i} className="border-t border-line">
-                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{answerCell(t, state.result.columns[j], v)}</span></td>)}
+                        {r.map((v, j) => <td key={j} className="px-3 py-2"><span dir="auto">{answerCell(t, v)}</span></td>)}
                       </tr>
                     ))}
                   </tbody>

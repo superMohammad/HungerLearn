@@ -30,14 +30,14 @@ export function branchName(dict: Dict, branch: string): string {
 }
 
 /**
- * One cell of a readiness answer in the UI language: the stored state, role and branch values (readiness_v's
- * codes such as `mastered`) become their labels; unknown values and every other column are shown as stored. Pure.
+ * One cell of a readiness answer in the UI language. The view's codes (a state such as `mastered`, a role such
+ * as `courier`, a stored branch name) become their labels by value, so a column the model renamed (`AS status`)
+ * is translated too; the code sets don't overlap with names or numbers. Anything else is shown as stored. Pure.
  */
-export function answerCell(dict: Dict, column: string, value: string): string {
-  if (column === "state" && value in dict.labels.mastery) return dict.labels.mastery[value as keyof Dict["labels"]["mastery"]];
-  if (column === "role" && value in dict.labels.role) return dict.labels.role[value as keyof Dict["labels"]["role"]];
-  if (column === "branch") return branchName(dict, value);
-  return value;
+export function answerCell(dict: Dict, value: string): string {
+  const labels: Record<string, string>[] = [dict.labels.mastery, dict.labels.role, dict.labels.branch];
+  const match = labels.find((l) => Object.hasOwn(l, value));
+  return match === undefined ? value : match[value];
 }
 
 /**

@@ -110,6 +110,14 @@ export function WarnIcon() {
   );
 }
 
+export function BadgeIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 fill-current">
+      <path d="M10 1.5 12.3 4l3.3-.4.4 3.3L18.5 9 16.9 12l.4 3.3-3.3.4L12 18.4 9.9 17l-2.6 1.4-1.5-2.7-3.3-.4.4-3.3L1.5 9 3.6 6.9 4 3.6l3.3.4L10 1.5Zm-1 10.6L6.6 9.7 5.5 10.8 9 14.3l5.6-5.6-1.1-1.1L9 12.1Z" />
+    </svg>
+  );
+}
+
 export function CheckIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 fill-current">

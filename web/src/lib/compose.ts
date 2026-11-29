@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ClauseChange } from "@/lib/carry-over";
 import { shuffledSteps } from "@/lib/question-rules";
-import { QUESTION_FORMATS, type Learner, type LessonPayload, type QuestionFormat, type QuestionPayload, type Role } from "@/lib/types";
+import { QUESTION_FORMATS, type Learner, type LessonPayload, type MasteryState, type QuestionFormat, type QuestionPayload, type Role } from "@/lib/types";
 
 /**
  * Stage 4 role/device layouts. Each one only arranges approved content: courier on a phone sees the
@@ -174,6 +174,15 @@ export type Level = "beginner" | "certified" | "expert";
 export function levelFor(masteredCount: number, totalForRole: number): Level {
   if (masteredCount === 0) return "beginner";
   return masteredCount >= totalForRole && totalForRole >= 2 ? "expert" : "certified";
+}
+
+/**
+ * The learner's badges: one per procedure whose mastery row is "mastered" (the row is the saved
+ * badge). A procedure that needs a refresher has none until the revised exam is passed. /learn uses
+ * this one list for both the badge count and the per-procedure markers, so they always agree.
+ */
+export function badgesFor<T extends { state: MasteryState }>(progress: readonly T[]): T[] {
+  return progress.filter((p) => p.state === "mastered");
 }
 
 export type AttemptLite = { itemId: string; correct: boolean; at: number };

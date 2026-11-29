@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, composeScreen, examRounds, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, passMark, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { badgesFor, composeQuestion, composeScreen, examRounds, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, passMark, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
-import { actorLabel, DICTIONARIES } from "./i18n";
+import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { checkReadonlySql } from "./sql-guard";
 import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
@@ -417,6 +417,19 @@ test("levels: beginner → certified → expert", () => {
   assert.equal(levelFor(3, 3), "expert");
 });
 
+test("badgesFor: one badge per mastered procedure, none while in training or needing a refresher", () => {
+  const progress = [
+    { procedureKey: "a", state: "mastered" as const },
+    { procedureKey: "b", state: "needs_refresh" as const },
+    { procedureKey: "c", state: "in_progress" as const },
+    { procedureKey: "d", state: "not_started" as const },
+    { procedureKey: "e", state: "mastered" as const },
+  ];
+  assert.deepEqual(badgesFor(progress).map((p) => p.procedureKey), ["a", "e"]);
+  assert.equal(badgesFor(progress)[0], progress[0], "the same objects, not copies");
+  assert.deepEqual(badgesFor([]), []);
+});
+
 test("checkReadonlySql allows one SELECT on readiness_v only", () => {
   assert.equal(checkReadonlySql("SELECT name FROM readiness_v WHERE state <> 'mastered';"), "SELECT name FROM readiness_v WHERE state <> 'mastered'");
   assert.throws(() => checkReadonlySql("DELETE FROM mastery"));
@@ -512,4 +525,17 @@ test("docproc issues: the stored JSONB is validated; a missing page becomes null
   ]);
   assert.deepEqual(parseDocprocIssues(null), []);
   assert.throws(() => parseDocprocIssues([{ kind: "made_up", detail: "d" }]));
+});
+
+test("answerCell: readiness answers show states, roles and branches in the UI language, renamed columns too (#39)", () => {
+  assert.equal(answerCell(DICTIONARIES.ar, "mastered"), DICTIONARIES.ar.labels.mastery.mastered);
+  assert.equal(answerCell(DICTIONARIES.en, "not_started"), "Not started");
+  assert.equal(answerCell(DICTIONARIES.en, "courier"), "Delivery courier");
+  assert.equal(answerCell(DICTIONARIES.ar, "partner"), DICTIONARIES.ar.labels.role.partner);
+  assert.equal(answerCell(DICTIONARIES.en, "فرع حي الملقا"), "Al Malqa branch");
+  // Names, numbers, unknown codes and inherited object keys stay as stored.
+  assert.equal(answerCell(DICTIONARIES.en, "فرع جديد"), "فرع جديد");
+  assert.equal(answerCell(DICTIONARIES.en, "Fahad Alotaibi"), "Fahad Alotaibi");
+  assert.equal(answerCell(DICTIONARIES.en, "3"), "3");
+  assert.equal(answerCell(DICTIONARIES.en, "toString"), "toString");
 });

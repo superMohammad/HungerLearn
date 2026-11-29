@@ -1,6 +1,6 @@
 import "server-only";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { serverEnv } from "@/lib/env";
@@ -11,8 +11,9 @@ import { serverEnv } from "@/lib/env";
  * its no-store and no-referrer headers).
  */
 export async function videoFileResponse(request: Request, videoPath: string, extraHeaders: Record<string, string>): Promise<Response> {
-  const file = path.resolve(videoPath);
-  if (!file.startsWith(path.resolve(serverEnv().mediaOutDir) + path.sep)) {
+  // realpath, not resolve: a symlink inside MEDIA_OUT_DIR must not lead outside it (the share route is public).
+  const [file, root] = await Promise.all([realpath(videoPath), realpath(serverEnv().mediaOutDir)]);
+  if (!file.startsWith(root + path.sep)) {
     throw new Error(`Refusing to serve ${file}: outside MEDIA_OUT_DIR`);
   }
   const { size } = await stat(file);

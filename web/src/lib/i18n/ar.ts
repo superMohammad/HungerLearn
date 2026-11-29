@@ -569,7 +569,7 @@ export const ar = {
     links: "الروابط",
     noLinks: "لا توجد روابط بعد.",
     expires: "ينتهي في",
-    views: (n: number) => (n === 1 ? "مشاهدة واحدة" : `${n} مشاهدات`),
+    views: (n: number) => (n === 1 ? "فُتح مرة واحدة" : `فُتح ${n} مرات`),
     state: { active: "فعّال", expired: "منتهٍ", revoked: "ملغى" },
     revoke: "ألغِ الرابط",
     revoking: "جارٍ الإلغاء…",

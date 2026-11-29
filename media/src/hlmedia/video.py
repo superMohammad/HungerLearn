@@ -71,6 +71,19 @@ def compose_slide(size: tuple[int, int], overlay: Path, narration: np.ndarray | 
     compose_shot(background, size, overlay, narration, 1.0, duration, out)
 
 
+def compose_still(image: Path, size: tuple[int, int], overlay: Path, narration: np.ndarray | None, duration: float,
+                  out: Path) -> None:
+    """A generated still: fills the frame, slowly zooms in over the shot, then gets the overlay and voice."""
+    w, h = size
+    frames = max(1, round(duration * FPS))
+    background = out.with_name(out.stem + "_still.mp4")
+    _run([_ffmpeg(), "-y", "-loglevel", "error", "-loop", "1", "-i", str(image),
+          "-vf", f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+                 f"zoompan=z='min(zoom+0.0007,1.08)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={FPS}",
+          "-frames:v", str(frames), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(background)])
+    compose_shot(background, size, overlay, narration, 1.0, duration, out)
+
+
 def concat(shots: list[Path], out: Path) -> None:
     listing = out.with_suffix(".txt")
     listing.write_text("".join(f"file '{p.resolve()}'\n" for p in shots), encoding="utf-8")

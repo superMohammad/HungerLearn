@@ -8,13 +8,7 @@ pages. Install with ``pip install -e ".[ovis]"``.
 """
 from __future__ import annotations
 
-from docproc.ocr.base import OCRPageRequest, OCRPageResult
-
-PLAIN_OCR_PROMPT = (
-    "Extract all text from this document image in natural reading order. "
-    "Preserve Arabic and English exactly as written, including digits and punctuation. "
-    "Output plain text only, one paragraph per line; mark headings with '#'."
-)
+from docproc.ocr.base import PLAIN_OCR_PROMPT, OCRPageRequest, OCRPageResult
 
 
 class OvisOCR:

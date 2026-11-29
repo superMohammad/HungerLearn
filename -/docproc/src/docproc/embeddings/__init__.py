@@ -1,4 +1,5 @@
-"""BGE-M3 dense embeddings. Backends: Ollama (default), sentence-transformers on CPU, fixture."""
+"""Clause embeddings. Backends: Ollama (default), sentence-transformers, EmbeddingGemma, any hosted
+OpenAI-compatible /embeddings API, and a deterministic fixture."""
 from __future__ import annotations
 
 import hashlib
@@ -9,6 +10,7 @@ import httpx
 import numpy as np
 
 from docproc.config import Settings
+from docproc.http_retry import post_json
 from docproc.normalize import normalize
 
 
@@ -92,6 +94,47 @@ class EmbeddingGemmaEmbedder:
         return v.astype(np.float32)
 
 
+class OpenAICompatEmbedder:
+    """Any hosted POST /embeddings (OpenAI, Gemini's OpenAI endpoint, OpenRouter, vLLM, ...).
+
+    Sends `dimensions` so models with Matryoshka output (text-embedding-3, gemini-embedding) return
+    `dim`-sized vectors that fit the existing pgvector column; a server that ignores it is caught by the
+    size check instead of being stored. `model_id` names the model and size, not the gateway: the same
+    model behind two gateways returns the same vectors, so they share the stored cache on purpose.
+    """
+
+    def __init__(self, client: httpx.Client, base_url: str, model: str, api_key: str, dim: int, batch: int,
+                 max_retries: int, backoff_s: float) -> None:
+        self.client, self.url, self.model, self.dim, self.batch = client, base_url.rstrip("/") + "/embeddings", model, dim, batch
+        self.headers = {"Authorization": f"Bearer {api_key}"}
+        self.max_retries, self.backoff_s = max_retries, backoff_s
+        self.model_id = f"openai_compat:{model}:{dim}"
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        rows: list[list[float]] = []
+        for i in range(0, len(texts), self.batch):
+            chunk = texts[i:i + self.batch]
+            body = {"model": self.model, "input": chunk, "dimensions": self.dim, "encoding_format": "float"}
+            what = f"embeddings model={self.model} batch={len(chunk)}"
+            data = post_json(self.client, self.url, body, self.headers, self.max_retries, self.backoff_s, what)
+            try:
+                vectors = [d["embedding"] for d in sorted(data["data"], key=lambda d: d["index"])]
+            except (KeyError, TypeError) as e:
+                raise RuntimeError(f"{what}: unexpected response shape ({e}): {str(data)[:300]}") from e
+            if len(vectors) != len(chunk) or any(len(v) != self.dim for v in vectors):
+                sizes = sorted({len(v) for v in vectors})
+                raise RuntimeError(f"{what}: expected {len(chunk)} vectors of {self.dim} dims, got {len(vectors)} "
+                                   f"of {sizes}; set DOCPROC_EMBEDDING_DIM to what the model returns")
+            rows.extend(vectors)
+        return _l2(np.asarray(rows, dtype=np.float32)) if rows else np.zeros((0, self.dim), np.float32)
+
+
+def _required(settings: Settings, fields: list[str]) -> None:
+    missing = [f"DOCPROC_{f.upper()}" for f in fields if not getattr(settings, f)]
+    if missing:
+        raise ValueError(f"DOCPROC_EMBEDDINGS={settings.embeddings} needs {', '.join(missing)} (see .env.example)")
+
+
 class FixtureEmbedder:
     """Deterministic hashed character-trigram vectors. Similar text => high cosine, like BGE-M3,
     which is exactly what we need to prove that 30 -> 15 days is still caught by the text check."""
@@ -119,6 +162,11 @@ def make_embedder(settings: Settings) -> Embedder:
         return SentenceTransformerEmbedder("BAAI/bge-m3", settings.embedding_batch_size)
     if settings.embeddings == "embeddinggemma":
         return EmbeddingGemmaEmbedder(settings.embedding_model, settings.embedding_device, settings.embedding_batch_size)
+    if settings.embeddings == "openai_compat":
+        _required(settings, ["embedding_base_url", "embedding_model", "embedding_api_key"])
+        return OpenAICompatEmbedder(httpx.Client(timeout=settings.llm_timeout_s), settings.embedding_base_url,
+                                    settings.embedding_model, settings.embedding_api_key, settings.embedding_dim,
+                                    settings.embedding_batch_size, settings.llm_max_retries, settings.api_backoff_s)
     return FixtureEmbedder(settings.embedding_dim)
 
 

@@ -1,6 +1,16 @@
 import "server-only";
+import { parseConcurrency } from "@/lib/concurrency";
 import { resolveJudgeEndpoint, type LlmEndpoint } from "@/lib/llm-endpoints";
 import { parseLlmPrices, requireModelPrice, type LlmPrices } from "@/lib/prices";
+
+const MEDIA_VISUALS = ["off", "image", "video"] as const;
+export type MediaVisuals = (typeof MEDIA_VISUALS)[number];
+
+function mediaVisuals(raw: string): MediaVisuals {
+  const value = MEDIA_VISUALS.find((v) => v === raw);
+  if (value === undefined) throw new Error(`HLMEDIA_VISUALS must be one of ${MEDIA_VISUALS.join(" | ")}, got "${raw}"`);
+  return value;
+}
 
 /** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
 export type ServerEnv = {
@@ -13,6 +23,8 @@ export type ServerEnv = {
   llmReasoningEffort: string;
   /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel and the judge model when it differs. */
   llmPrices: LlmPrices;
+  /** LLM_CONCURRENCY: LLM requests in flight per lane (interactive and background, so up to 2× in all); 1 for a local server, more for a hosted API. */
+  llmConcurrency: number;
   /** The judge's endpoint (LLM_JUDGE_*); equals the generator's when LLM_JUDGE_MODEL is unset. */
   judgeEndpoint: LlmEndpoint;
   docprocDir: string;
@@ -20,11 +32,12 @@ export type ServerEnv = {
   mediaDir: string;
   mediaBin: string;
   mediaOutDir: string;
+  /** HLMEDIA_VISUALS: off (default, human clips only) | image | video. Read by hlmedia too; web needs it to
+   *  know whether a missing library clip blocks the render or becomes a generated shot. */
+  mediaVisuals: MediaVisuals;
   uploadDir: string;
   /** hunger-learn-training-generator-prompt.md: the Stage 2 system prompt, used verbatim. */
   trainingPromptPath: string;
-  /** Ollama server; its models are unloaded before GPU video renders. */
-  ollamaUrl: string;
 };
 
 function required(name: string): string {
@@ -59,14 +72,15 @@ export function serverEnv(): ServerEnv {
     llmApiKey,
     llmReasoningEffort: required("LLM_REASONING_EFFORT"),
     llmPrices,
+    llmConcurrency: parseConcurrency(required("LLM_CONCURRENCY"), "LLM_CONCURRENCY"),
     judgeEndpoint,
     docprocDir: required("DOCPROC_DIR"),
     docprocBin: required("DOCPROC_BIN"),
     mediaDir: required("MEDIA_DIR"),
     mediaBin: required("MEDIA_BIN"),
     mediaOutDir: required("MEDIA_OUT_DIR"),
+    mediaVisuals: mediaVisuals(required("HLMEDIA_VISUALS")),
     uploadDir: required("UPLOAD_DIR"),
     trainingPromptPath: required("TRAINING_PROMPT_PATH"),
-    ollamaUrl: required("OLLAMA_URL"),
   };
 }

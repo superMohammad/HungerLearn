@@ -4,10 +4,11 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-OcrEngine = Literal["json_import", "ovis", "null"]
+OcrEngine = Literal["json_import", "ovis", "openai_compat_vision", "null"]
 
 
 class Settings(BaseSettings):
@@ -31,6 +32,9 @@ class Settings(BaseSettings):
     # Ollama silently truncates longer prompts, so pairs that would not fit are sent to review instead.
     # Default: the owner's gemma4 server (32768). A smaller server sets DOCPROC_LLM_CONTEXT_TOKENS to match.
     llm_context_tokens: int = 32768
+    # Sections extracted in parallel. 1 for a local server (Ollama runs one request at a time anyway);
+    # raise it for a hosted API, up to the provider's rate limit.
+    llm_concurrency: int = Field(default=1, ge=1)
 
     # Change judge: decides whether a matched v1/v2 clause pair changed (one call per reworded pair)
     change_max_output_tokens: int = 512
@@ -40,17 +44,30 @@ class Settings(BaseSettings):
 
     # Embeddings (BGE-M3 dense, 1024-d)
     # embeddinggemma: google/embeddinggemma-2 via sentence-transformers (set embedding_dim=768)
-    embeddings: Literal["ollama", "st_cpu", "embeddinggemma", "fixture"] = "ollama"
+    # openai_compat: any hosted POST {embedding_base_url}/embeddings; sends dimensions=embedding_dim (768 keeps
+    # the pgvector column). Vectors are stored per model_id, so a switch re-embeds instead of mixing models.
+    embeddings: Literal["ollama", "st_cpu", "embeddinggemma", "openai_compat", "fixture"] = "ollama"
     embedding_model: str = "bge-m3"  # Ollama tag or HF id; st_cpu uses BAAI/bge-m3
     embedding_dim: int = 1024
     embedding_device: str = "cpu"  # embeddinggemma only: cpu | cuda
     embedding_batch_size: int = 4
+    embedding_base_url: str = ""  # openai_compat only, e.g. https://api.openai.com/v1
+    embedding_api_key: str = ""  # openai_compat only
     ollama_url: str = "http://localhost:11434"
 
     # OCR
     ocr: OcrEngine = "json_import"
     ocr_json: str = ""  # path to OCR JSON (keyed by version_id -> page number)
     ovis_model: str = "ATH-MaaS/OvisOCR3"
+    # openai_compat_vision: any hosted vision chat model reads each scanned page image
+    ocr_base_url: str = ""
+    ocr_model: str = ""
+    ocr_api_key: str = ""
+    # Pages OCR'd in parallel. Keep 1 for ovis (one page at a time keeps GPU memory flat).
+    ocr_concurrency: int = Field(default=1, ge=1)
+
+    # Hosted API calls (embeddings, vision OCR): seconds before the first retry, doubled per retry
+    api_backoff_s: float = Field(default=1.0, ge=0)
 
     # PDF text probe
     min_page_chars: int = 40

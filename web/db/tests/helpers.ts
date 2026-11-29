@@ -80,9 +80,10 @@ export function appEnv(databaseUrl: string, readonlyUrl: string, llmPort: number
     MEDIA_DIR: path.join(REPO, "media"),
     MEDIA_BIN: "unused",
     MEDIA_OUT_DIR: "unused",
+    HLMEDIA_VISUALS: "off",
     UPLOAD_DIR: "unused",
     TRAINING_PROMPT_PATH: path.join(REPO, "hunger-learn-training-generator-prompt.md"),
-    OLLAMA_URL: "unused",
+    LLM_CONCURRENCY: "1",
     DEMO_PASSWORD: "test-password",
   };
 }

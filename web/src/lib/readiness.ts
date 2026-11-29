@@ -75,6 +75,8 @@ export type AskResult = { question: string; sql: string; intro: string; columns:
 export async function askReadiness(question: string): Promise<AskResult> {
   const draft = await generateStructured({
     purpose: "readiness.text_to_sql",
+    // An admin is waiting on the page: never queued behind a v2 regeneration's judges.
+    lane: "interactive",
     promptVersion: PROMPT_VERSION,
     // About learners, not a document: no scope.
     scope: null,

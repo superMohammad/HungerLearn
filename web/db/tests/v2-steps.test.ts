@@ -40,6 +40,9 @@ const NAMING_FAILS = "تعذر التسمية";
 /** A clause text containing this makes the fake LLM answer with a clause id in the steps, which the app rejects. */
 const LEAKS_ID = "معرّف مسرّب";
 
+/** A clause text containing this makes the fake LLM fail every package generation that cites it (HTTP 500). */
+const GENERATION_FAILS = "تعذر التوليد";
+
 /** A procedure title containing this makes the fake LLM fail every title-translation call for it (HTTP 500). */
 const TRANSLATION_FAILS = "ترجمة تفشل";
 /** The fake translation of every procedure title. */
@@ -83,6 +86,7 @@ const FAKE_PACKAGE = {
 function fakeAnswer(system: string, user: string): unknown {
   if (user.includes('"clip_library"')) {
     generatorInputs.push(user);
+    if (user.includes(GENERATION_FAILS)) throw new Error("fake generation failure");
     return FAKE_PACKAGE;
   }
   if (system.includes("procedure of a work document")) {
@@ -329,4 +333,39 @@ test("a failed title translation fails its own job but v2 still becomes the curr
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].status, "failed");
   assert.match(jobs[0].error, /understand\.translate_titles/, "the error names the failed AI step");
+});
+
+test("procedures update in parallel; when one fails, every one finishes, no learner is flagged and the job names it", { timeout: 120_000 }, async () => {
+  const doc = "courier-parallel-fails";
+  const fine: ClauseSpec = { ...DELAY, stableId: "PF-02" };
+  const broken: ClauseSpec = { ...HANDOVER, stableId: "PF-03", v2: `${HANDOVER.v2} ${GENERATION_FAILS}` };
+  await seedDocument(doc, [fine, broken], [
+    { key: "delay", title: "تأخر تجهيز الطلب", steps: ["انتظر ١٥ دقيقة ثم بلّغ"], stableIds: ["PF-02"], withPackage: true },
+    { key: "handover", title: "تسليم الطلب", steps: ["سلّم خلال ٣٠ دقيقة"], stableIds: ["PF-03"], withPackage: true },
+  ]);
+  const t = testDb();
+  await t`INSERT INTO learners (learner_id, name, role, branch, language, device) VALUES ('pf-learner', 'pf-learner', 'courier', 'riyadh', 'ar', 'phone')`;
+  for (const key of ["delay", "handover"]) {
+    await t`INSERT INTO mastery (learner_id, document_id, procedure_key, version_id, state) VALUES ('pf-learner', ${doc}, ${key}, 'v1', 'mastered')`;
+  }
+  const previous = process.env.LLM_CONCURRENCY;
+  process.env.LLM_CONCURRENCY = "4";
+  try {
+    await assert.rejects(runV2Update(doc));
+  } finally {
+    process.env.LLM_CONCURRENCY = previous;
+  }
+
+  const [job] = await t<{ status: string; error: string }[]>`
+    SELECT status, error FROM pipeline_jobs WHERE document_id = ${doc} AND version_id = 'v2' AND step = 'update'`;
+  assert.equal(job.status, "failed");
+  assert.match(job.error, /failed for 1 of 2/, "every procedure finished before the failure was raised");
+  assert.match(job.error, /تسليم الطلب/, "the error names the failed procedure");
+  assert.ok(generatorInputs.some((u) => u.includes(fine.v2)), "the other procedure was still generated");
+  const flagged = await t<{ state: string }[]>`SELECT state FROM mastery WHERE learner_id = 'pf-learner' AND state = 'needs_refresh'`;
+  assert.equal(flagged.length, 0, "a failed update flags no learner");
+  const notices = await t<{ n: number }[]>`SELECT count(*)::int AS n FROM notifications WHERE learner_id = 'pf-learner'`;
+  assert.equal(notices[0].n, 0, "and sends no notice");
+  const [d] = await t<{ current_version_id: string }[]>`SELECT current_version_id FROM hl_documents WHERE document_id = ${doc}`;
+  assert.equal(d.current_version_id, "v1");
 });

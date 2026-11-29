@@ -7,6 +7,13 @@ from typing import Protocol
 
 OCR_JSON_FORMAT = "docproc-ocr/1"
 
+# The one OCR instruction, shared by every model-based adapter (Ovis locally, hosted vision models).
+PLAIN_OCR_PROMPT = (
+    "Extract all text from this document image in natural reading order. "
+    "Preserve Arabic and English exactly as written, including digits and punctuation. "
+    "Output plain text only, one paragraph per line; mark headings with '#'."
+)
+
 
 @dataclass
 class OCRPageRequest:

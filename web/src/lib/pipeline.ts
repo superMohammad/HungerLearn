@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { carriesOver, changeLines, clauseStatuses } from "@/lib/carry-over";
+import { settleAll } from "@/lib/concurrency";
 import { getComparison, listClauses, listVersionIssues, runDocproc } from "@/lib/docproc";
 import { zeroClausesError } from "@/lib/docproc-issues";
 import { buildPackage, groupProcedures, nameProcedure, translateProcedureTitles, type GeneratedPackage } from "@/lib/generation";
@@ -276,15 +277,24 @@ async function applyNewVersion(doc: HlDocument, oldVersionId: string, newVersion
     const next = newByKey.get(old.procedureKey);
     return next !== undefined && changed.has(old.procedureKey) ? [{ old, next }] : [];
   }));
-  for (const old of oldProcedures) {
+  const pairs = oldProcedures.flatMap((old) => {
     const pkg = oldPackages.get(old.id);
     const next = newByKey.get(old.procedureKey);
-    if (pkg === undefined || next === undefined) continue;
-    if (!changed.has(old.procedureKey)) {
-      await carryPackage(pkg, next);
-      continue;
-    }
-    await generatePackageFor(next.id, "");
+    return pkg === undefined || next === undefined ? [] : [{ old, next, pkg }];
+  });
+  // Procedures are independent: all start at once and LLM_CONCURRENCY (ai.ts) caps the model calls.
+  // Every procedure finishes before a failure is raised (naming each failed one), and learners are
+  // told about changes only once every procedure has its training, so a failed update sends no notices.
+  await settleAll(
+    pairs.map(async ({ old, next, pkg }) => {
+      if (changed.has(old.procedureKey)) await generatePackageFor(next.id, "");
+      else await carryPackage(pkg, next);
+    }),
+    pairs.map(({ old }) => `"${old.title}" (${old.procedureKey})`),
+    `update to ${newVersionId}`,
+  );
+  for (const { old, next } of pairs) {
+    if (!changed.has(old.procedureKey)) continue;
     // Kept as the record of what changed for these learners, in the document's language. The learner page does not
     // show this text: it builds its notice from the needs_refresh mastery rows, in the UI language.
     const labels = DICTIONARIES[doc.language].reasons;

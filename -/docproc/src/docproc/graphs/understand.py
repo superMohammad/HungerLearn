@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 from rapidfuzz import fuzz
 
+from docproc.concurrency import map_ordered
 from docproc.loaders import detect_format
 from docproc.loaders.docx import load_docx
 from docproc.loaders.pdf import probe_pdf, render_page_png
@@ -48,6 +49,8 @@ class UnderstandDeps:
     repo: SqlRepository
     extractor: ClauseExtractor
     ocr: OCRAdapter
+    llm_concurrency: int  # sections extracted in parallel (1 = one at a time)
+    ocr_concurrency: int  # pages OCR'd in parallel (1 = one at a time, which keeps GPU memory flat)
     work_dir: Path = Path("data/pages")
     min_page_chars: int = 40
     min_letter_ratio: float = 0.5
@@ -102,12 +105,15 @@ def build_understand_graph(deps: UnderstandDeps):
         failed = list(state.get("failed_pages", []))
         issues = list(state.get("issues", []))
         is_image = state["file_format"] == "image"
-        for item in state["pages_to_ocr"]:  # one page at a time keeps memory flat
-            req = OCRPageRequest(
+        requests = [
+            OCRPageRequest(
                 document_id=state["document_id"], version_id=state["version_id"], page=item["page"],
                 source_file=Path(state["file_path"]), image_path=Path(item["image_path"]), image_name=item["image_name"],
             )
-            res = deps.ocr.ocr_page(req)
+            for item in state["pages_to_ocr"]
+        ]
+        results = map_ordered(deps.ocr.ocr_page, requests, deps.ocr_concurrency)
+        for item, res in zip(state["pages_to_ocr"], results):
             if res.ok:
                 page_blocks[item["page"]] = text_to_blocks(
                     res.text, 0, page=None if is_image else item["page"],
@@ -146,16 +152,22 @@ def build_understand_graph(deps: UnderstandDeps):
         flush()
         return {"sections": sections}
 
+    def extract_section(sec: Section) -> list[ClauseDraft] | ExtractionIssue:
+        try:
+            return merge_single_paragraph(sec, deps.extractor.extract(sec))
+        except (ValidationError, ValueError, RuntimeError) as e:
+            return ExtractionIssue(kind="llm_error", section_id=sec.section_id,
+                                   page=sec.blocks[0].page if sec.blocks else None, detail=str(e)[:500])
+
     def extract_clauses(state: UnderstandState) -> UnderstandState:
         drafts: list[tuple[str, ClauseDraft]] = []
         issues = list(state.get("issues", []))
-        for sec in state["sections"]:
-            try:
-                for d in merge_single_paragraph(sec, deps.extractor.extract(sec)):
-                    drafts.append((sec.section_id, d))
-            except (ValidationError, ValueError, RuntimeError) as e:
-                issues.append(ExtractionIssue(kind="llm_error", section_id=sec.section_id,
-                                              page=sec.blocks[0].page if sec.blocks else None, detail=str(e)[:500]))
+        outcomes = map_ordered(extract_section, state["sections"], deps.llm_concurrency)
+        for sec, outcome in zip(state["sections"], outcomes):  # input order, so results never depend on timing
+            if isinstance(outcome, ExtractionIssue):
+                issues.append(outcome)
+            else:
+                drafts.extend((sec.section_id, d) for d in outcome)
         return {"drafts": drafts, "issues": issues}
 
     def validate_clauses(state: UnderstandState) -> UnderstandState:

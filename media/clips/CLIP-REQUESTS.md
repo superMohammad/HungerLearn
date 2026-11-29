@@ -1,6 +1,6 @@
 # Clip requests for the HungerLearn demo
 
-Generate these 12 clips with any video model you like, save each one **in this folder** (`media/clips/`) under the exact file name given, and the app will pick them up from `library.json`. Six procedures are covered: 3 for couriers, 3 for partners. Every procedure has one **don't** clip (the wrong way) and one **do** clip (the right way), as the training generator prefers a do-vs-don't video.
+Generate these 12 clips with any video model you like, save each one **in this folder** (`media/clips/`) under the exact file name given, and the app will pick them up from `library.json`. Until a clip is here, its shot waits for it, or, with `HLMEDIA_VISUALS=image|video` in `web/.env.local`, a hosted API makes a stand-in that the review page marks; the filmed clip replaces it on the next render. Six procedures are covered: 3 for couriers, 3 for partners. Every procedure has one **don't** clip (the wrong way) and one **do** clip (the right way), as the training generator prefers a do-vs-don't video.
 
 ## Rules for every clip
 
@@ -10,7 +10,7 @@ Generate these 12 clips with any video model you like, save each one **in this f
 | Length | 5–7 seconds | 5–7 seconds |
 | Format | MP4 (H.264), 24–30 fps | MP4 (H.264), 24–30 fps |
 
-- **No readable text anywhere**: no subtitles, no words on screens, signs, bags, uniforms or receipts, no logos or watermarks. The app adds the Arabic on-screen text, the HungerLearn logo and the Najdi narration on top. Clip audio is discarded.
+- **No readable text anywhere**: no subtitles, no words on screens, signs, bags, uniforms or receipts, no logos or watermarks. The app adds the Arabic on-screen text, the HungerLearn logo and any narration on top. Clip audio is discarded.
 - **Realistic**, documentary style, natural light, Saudi setting (Riyadh restaurant or cafe).
 - **Same people across clips** where possible: one courier (young Saudi man, plain yellow-and-brown delivery jacket with no print, insulated delivery bag) and one packing staff member (restaurant employee in a plain dark apron, hair net, gloves).
 - One clear action per clip, filmed so a viewer understands it with the sound off.
@@ -79,4 +79,4 @@ Generate these 12 clips with any video model you like, save each one **in this f
 
 ---
 
-When the files are in place, tell me and I will run the demo generation: Najdi narration (NAMAA) and the Arabic on-screen text and logo are laid over your clips automatically.
+When the files are in place, tell me and I will run the demo generation: the Arabic on-screen text, the logo and (if a hosted voice is switched on) the narration are laid over your clips automatically.

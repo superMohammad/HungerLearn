@@ -14,7 +14,7 @@ import { getItem, getLessonVideo, getPackage, listDocuments, listItemEvents, lis
 import { filterReviewQueue, isReviewFilter, type ReviewFilter } from "@/lib/review-queue";
 import { actorLabel, type Dict } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
-import type { Clause, HlDocument, LessonItem, QuestionItem, Shot, TrainingItem } from "@/lib/types";
+import type { Clause, HlDocument, LessonItem, LessonVideo, QuestionItem, Shot, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
@@ -139,13 +139,14 @@ function QuestionBody({ item, t }: { item: QuestionItem; t: Dict }) {
 }
 
 /** The video shot specs, shown inside the panel's collapsed Details. */
-function ShotList({ shots, t }: { shots: Shot[]; t: Dict }) {
+function ShotList({ shots, generatedShots, t }: { shots: Shot[]; generatedShots: readonly number[]; t: Dict }) {
   const r = t.admin.review;
   return (
     <ol className="grid gap-2">
       {shots.map((s, i) => (
         <li key={i} className="rounded-2xl bg-surface-2 p-3 text-sm">
-          <p className="font-bold">{r.shot} <span className="num">{i + 1}</span> · <span className="num">{t.common.seconds(s.seconds)}</span> · {s.clip_id ?? r.slide}</p>
+          <p className="font-bold">{r.shot} <span className="num">{i + 1}</span> · <span className="num">{t.common.seconds(s.seconds)}</span> · {s.clip_id ?? r.slide}
+            {generatedShots.includes(i) ? <> <Pill tone="warn">{r.generatedShot}</Pill></> : null}</p>
           <p className="mt-1">{r.onScreen}<span dir="auto">{s.on_screen_text}</span></p>
           {s.narration !== null ? <p className="mt-1 text-ink-soft">{r.narration}<span dir="auto">{s.narration}</span></p> : null}
           <p className="mt-1 text-xs text-ink-soft">{r.mustShow}<span dir="auto">{s.must_show.join(r.listSep) || "—"}</span> · {r.mustNotShow}<span dir="auto">{s.must_not_show.join(r.listSep) || "—"}</span></p>
@@ -155,9 +156,8 @@ function ShotList({ shots, t }: { shots: Shot[]; t: Dict }) {
   );
 }
 
-async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
+function LessonBody({ item, video, t }: { item: LessonItem; video: LessonVideo | null; t: Dict }) {
   const r = t.admin.review;
-  const video = await getLessonVideo(item.id);
   const busy = video !== null && (video.status === "queued" || video.status === "rendering");
   // Renders run in an in-process queue; one idle for an hour was lost (e.g. a server restart).
   const stale = busy && video !== null && video.secondsSinceUpdate > 60 * 60;
@@ -168,6 +168,9 @@ async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
       <ol className="grid list-decimal gap-1 ps-5" dir="auto">{item.payload.key_points.map((k, i) => <li key={i}>{k.text}</li>)}</ol>
       <h5 className="mt-2 text-sm font-semibold text-ink-soft">{r.video} · {video !== null ? t.labels.video[video.status] : r.noVideo}</h5>
       {video !== null && video.status === "ready" ? <video controls preload="metadata" className="max-h-[70vh] w-full rounded-2xl border border-line bg-black" src={`/api/media/${video.itemId}`} /> : null}
+      {video !== null && video.status === "ready" && video.generatedShots.length > 0 ? (
+        <p className="flex items-start gap-2 rounded-2xl bg-ember-bg p-3 text-sm text-ember"><WarnIcon />{r.generatedNote}</p>
+      ) : null}
       {video !== null && video.status === "failed" ? (
         <div className="rounded-xl bg-ember-bg p-3 text-sm text-ember">
           <p>{t.errors.video}</p>
@@ -224,6 +227,8 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
   const approve = approveAction.bind(null, item.id);
   const reject = rejectPackageAction.bind(null, item.packageId);
   const shots = item.kind === "lesson" ? (item.payload.video?.shots ?? []) : [];
+  const video = item.kind === "lesson" ? await getLessonVideo(item.id) : null;
+  const generatedShots = video !== null && video.status === "ready" ? video.generatedShots : [];
 
   return (
     <article className="panel-enter rounded-3xl border border-line bg-surface p-6" aria-label={r.panelAria}>
@@ -249,7 +254,7 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
       <div className="mt-5 grid gap-6 xl:grid-cols-2">
         <section>
           <h3 className="mb-2 text-sm font-semibold text-ink-soft">{r.generated}</h3>
-          {item.kind === "lesson" ? <LessonBody item={item} t={t} /> : <QuestionBody item={item} t={t} />}
+          {item.kind === "lesson" ? <LessonBody item={item} video={video} t={t} /> : <QuestionBody item={item} t={t} />}
           <p className="mt-3 text-xs text-ink-soft">{r.citedQuote}<q className="source-quote" dir="auto">{item.quote}</q></p>
         </section>
         <section>
@@ -282,7 +287,7 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
         <summary className="cursor-pointer font-semibold">{r.details}</summary>
         <div className="mt-3 grid gap-4">
           {item.judgeReason !== "" ? <p className="text-sm text-ink-soft">{r.judgeNote}<span dir="auto">{item.judgeReason}</span></p> : null}
-          {shots.length > 0 ? <ShotList shots={shots} t={t} /> : null}
+          {shots.length > 0 ? <ShotList shots={shots} generatedShots={generatedShots} t={t} /> : null}
           <section>
             <h3 className="mb-2 text-sm font-semibold text-ink-soft">{r.audit}</h3>
             <ol className="grid gap-1 text-sm">

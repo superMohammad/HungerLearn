@@ -242,6 +242,37 @@ test("package generation and its judge calls log the procedure's version", async
   );
 });
 
+test("a judge that keeps failing fails the package after the other checks, naming the failed item", async () => {
+  const down = await startFakeLlm((system, user) => {
+    if (system.includes("strict fact checker")) throw new Error("judge endpoint down");
+    return fakeAnswer(system, user);
+  });
+  const previous = process.env.LLM_BASE_URL;
+  process.env.LLM_BASE_URL = `http://127.0.0.1:${(down.address() as AddressInfo).port}/v1`;
+  const procedure: Procedure = {
+    id: "00000000-0000-0000-0000-000000000002",
+    documentId: DOC.documentId,
+    versionId: "v2",
+    procedureKey: "pickup-delay-down",
+    ordinal: 0,
+    title: "تأخر تجهيز الطلب",
+    titleTranslation: null,
+    steps: ["بلّغ مركز التوزيع"],
+    stableIds: [CLAUSE.stableId],
+  };
+  try {
+    await assert.rejects(
+      buildPackage(DOC, procedure, [CLAUSE], ""),
+      (e: unknown) =>
+        e instanceof AggregateError &&
+        /package verification \(courier-pickup-wait v2\) failed for 1 of 2: practice 1: AI call "verify.judge" failed after 3 attempts/.test(e.message),
+    );
+  } finally {
+    process.env.LLM_BASE_URL = previous;
+    await new Promise<void>((resolve) => down.close(() => resolve()));
+  }
+});
+
 test("the verification judge logs the document and version of the item it checks", async () => {
   const payload: QuestionPayload = {
     format: "mcq",
@@ -274,6 +305,7 @@ test("a call scoped to an unknown document is rejected by the foreign key, not l
   await assert.rejects(
     generateStructured({
       purpose: "test.unknown_document",
+      lane: "background",
       role: "generator",
       promptVersion: "test",
       system: "test",

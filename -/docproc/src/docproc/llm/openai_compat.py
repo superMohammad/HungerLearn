@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import httpx
 
+from docproc.http_retry import post_json
 from docproc.llm.base import (
     CHANGE_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
@@ -17,14 +18,18 @@ from docproc.models import ChangeVerdict, ClauseDraft, ClauseDraftList, ClauseRe
 class OpenAICompatExtractor:
     name = "openai_compat"
 
-    def __init__(self, base_url: str, model: str, api_key: str = "", timeout: float = 120.0, max_retries: int = 2,
-                 reasoning_effort: str = ""):
+    def __init__(self, base_url: str, model: str, api_key: str, timeout: float, max_retries: int,
+                 reasoning_effort: str, backoff_s: float):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.timeout = timeout
         self.max_retries = max_retries
         self.reasoning_effort = reasoning_effort  # e.g. "none" turns off thinking on Ollama reasoning models
+        # Sections run in parallel against hosted APIs (DOCPROC_LLM_CONCURRENCY): a rate limit is waited out with
+        # exponential backoff (http_retry.post_json) instead of burning every attempt at once.
+        self.backoff_s = backoff_s
+        self.transport: httpx.BaseTransport | None = None  # tests inject a mock transport
 
     def extract(self, section: Section) -> list[ClauseDraft]:
         body = {
@@ -41,16 +46,18 @@ class OpenAICompatExtractor:
         }
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
+        what = f"clause extraction model={self.model} section={section.section_id}"
         last: Exception | None = None
-        for _ in range(self.max_retries + 1):
-            try:
-                r = httpx.post(self.url, json=body, headers=self.headers, timeout=self.timeout)
-                r.raise_for_status()
-                content = r.json()["choices"][0]["message"]["content"]
-                return parse_clause_json(content)
-            except (httpx.HTTPError, ValueError, KeyError) as e:  # ValueError covers JSON/Pydantic errors
-                last = e
-        raise RuntimeError(f"LLM extraction failed after retries: {last}")
+        with httpx.Client(transport=self.transport, timeout=self.timeout) as client:
+            # HTTP failures are retried inside post_json and raise there; this loop retries only an answer
+            # that is not valid clause JSON (a model can recover from that on a second try).
+            for _ in range(self.max_retries + 1):
+                data = post_json(client, self.url, body, self.headers, self.max_retries, self.backoff_s, what)
+                try:
+                    return parse_clause_json(data["choices"][0]["message"]["content"])
+                except (ValueError, KeyError, IndexError, TypeError) as e:  # ValueError covers JSON/Pydantic errors
+                    last = e
+        raise RuntimeError(f"{what}: no valid clause JSON after {self.max_retries + 1} answers: {last}")
 
 
 class OpenAICompatJudge:

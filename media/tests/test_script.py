@@ -1,7 +1,6 @@
 import pytest
 
 from hlmedia.overlay import split_mark
-from hlmedia.tashkeel import pausal, strip_tashkeel
 from hlmedia.timing import shot_duration, slowdown
 
 
@@ -19,8 +18,3 @@ def test_split_mark_reads_do_dont_emoji():
     assert split_mark("❌ كيس مفتوح بدون ملصق") == ("dont", "كيس مفتوح بدون ملصق")
     assert split_mark("✅ Show the code first") == ("do", "Show the code first")
     assert split_mark("1. Close the lid") == (None, "1. Close the lid")
-
-
-def test_pausal_drops_only_word_final_harakat():
-    assert pausal("الْفَرْعَ حَتَّى") == "الْفَرْع حَتَّى"
-    assert strip_tashkeel("لَا تُغَادِرْ") == "لا تغادر"

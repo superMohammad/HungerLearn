@@ -7,24 +7,32 @@ import { z } from "zod";
 import { sql } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import { loadClipLibrary } from "@/lib/generation";
+import { renderTimeoutMs } from "@/lib/render-timeout";
 import type { HlDocument, LessonPayload } from "@/lib/types";
 
 const run = promisify(execFile);
-const RENDER_TIMEOUT_MS = 20 * 60 * 1000;
 
 /** Input contract of `hlmedia render` (see media/src/hlmedia/spec.py). */
 type RenderSpec = {
   orientation: "portrait" | "landscape";
   language: "ar" | "en";
   brand_logo: string;
-  shots: { seconds: number; clip_file: string | null; on_screen_text: string; narration: string | null }[];
+  shots: {
+    seconds: number;
+    clip_file: string | null;
+    on_screen_text: string;
+    narration: string | null;
+    visual: string;
+    clip_tags: string[];
+    must_not_show: string[];
+  }[];
 };
 
-const RenderResultSchema = z.object({ video: z.string(), duration_s: z.number() });
+const RenderResultSchema = z.object({ video: z.string(), duration_s: z.number(), generated_shots: z.array(z.number().int().min(0)) });
 
 const globalForMedia = globalThis as unknown as { hlMediaQueue: Promise<void> | undefined };
 
-/** One GPU: renders are chained on a process-wide queue. */
+/** One machine: renders are chained on a process-wide queue. */
 function enqueue(task: () => Promise<void>): void {
   const previous = globalForMedia.hlMediaQueue ?? Promise.resolve();
   globalForMedia.hlMediaQueue = previous.then(task, task);
@@ -33,17 +41,23 @@ function enqueue(task: () => Promise<void>): void {
 /** Courier videos are vertical (phone); partner videos are horizontal (tablet). */
 async function buildSpec(doc: HlDocument, lesson: LessonPayload, logo: string): Promise<RenderSpec> {
   if (lesson.video === null) throw new Error(`Lesson "${lesson.title}" has no video plan`);
-  const library = new Map((await loadClipLibrary(doc.role)).map((c) => [c.clip_id, c.file]));
+  const library = new Map((await loadClipLibrary(doc.role)).map((c) => [c.clip_id, c]));
   return {
     orientation: doc.role === "courier" ? "portrait" : "landscape",
     language: doc.language,
     brand_logo: logo,
-    shots: lesson.video.shots.map((s) => ({
-      seconds: s.seconds,
-      clip_file: s.clip_id === null ? null : (library.get(s.clip_id) ?? null),
-      on_screen_text: s.on_screen_text,
-      narration: doc.language === "ar" ? s.narration : null,
-    })),
+    shots: lesson.video.shots.map((s) => {
+      const clip = s.clip_id === null ? undefined : library.get(s.clip_id);
+      return {
+        seconds: s.seconds,
+        clip_file: clip?.file ?? null,
+        on_screen_text: s.on_screen_text,
+        narration: doc.language === "ar" ? s.narration : null,
+        visual: s.visual,
+        clip_tags: clip?.tags ?? [],
+        must_not_show: s.must_not_show,
+      };
+    }),
   };
 }
 
@@ -60,7 +74,8 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
   const workDir = path.join(env.mediaOutDir, itemId);
   try {
     await mkdir(workDir, { recursive: true });
-    const missing = await missingClips(lesson, doc);
+    // With HLMEDIA_VISUALS on, hlmedia fills a missing clip with a generated shot instead.
+    const missing = env.mediaVisuals === "off" ? await missingClips(lesson, doc) : [];
     if (missing.length > 0) {
       await sql()`
         UPDATE lesson_videos SET status = 'failed', updated_at = now(),
@@ -73,14 +88,16 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
     const spec = await buildSpec(doc, lesson, path.join(env.mediaDir, "assets", "hungerlearn-logo.png"));
     await writeFile(specPath, JSON.stringify(spec), "utf8");
     await sql()`UPDATE lesson_videos SET status = 'rendering', updated_at = now() WHERE item_id = ${itemId}`;
-    await run(env.mediaBin, ["render", "--spec", specPath, "--out-dir", workDir, "--result", resultPath], {
+    const cacheDir = path.join(env.mediaOutDir, "generated");
+    await run(env.mediaBin, ["render", "--spec", specPath, "--out-dir", workDir, "--cache-dir", cacheDir, "--result", resultPath], {
       cwd: env.mediaDir,
-      timeout: RENDER_TIMEOUT_MS,
+      timeout: renderTimeoutMs(env.mediaVisuals, spec.shots.length),
       maxBuffer: 16 * 1024 * 1024,
     });
     const result = RenderResultSchema.parse(JSON.parse(await readFile(resultPath, "utf8")));
     await sql()`
-      UPDATE lesson_videos SET status = 'ready', video_path = ${result.video}, error = '', updated_at = now()
+      UPDATE lesson_videos SET status = 'ready', video_path = ${result.video}, error = '', generated_shots = ${result.generated_shots}::int[],
+             updated_at = now()
       WHERE item_id = ${itemId}`;
   } catch (error) {
     const stderr = typeof error === "object" && error !== null && "stderr" in error ? String(error.stderr) : "";
@@ -92,21 +109,22 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
 
 /**
  * Lesson video, made once per lesson and reused by every learner: human-made library clips
- * (media/clips) or branded slides, Najdi narration from NAMAA-Saudi-TTS-V2 (tashkeel is added
- * inside the TTS step only), the HungerLearn logo top-right and the on-screen text on top.
+ * (media/clips) or branded slides, optional hosted narration (HLMEDIA_TTS, silent by default),
+ * the HungerLearn logo top-right and the on-screen text on top. With HLMEDIA_VISUALS on, a clip
+ * not filmed yet becomes a generated shot, marked for review.
  */
 export async function queueLessonVideo(itemId: string, doc: HlDocument, lesson: LessonPayload): Promise<void> {
   if (lesson.video === null) return;
   await sql()`
     INSERT INTO lesson_videos (item_id, status) VALUES (${itemId}, 'queued')
-    ON CONFLICT (item_id) DO UPDATE SET status = 'queued', error = '', updated_at = now()`;
+    ON CONFLICT (item_id) DO UPDATE SET status = 'queued', error = '', generated_shots = '{}', updated_at = now()`;
   enqueue(() => renderNow(itemId, doc, lesson));
 }
 
 /** Reuses an existing rendered video for a lesson carried over unchanged to a new version. */
 export async function copyLessonVideo(fromItemId: string, toItemId: string): Promise<void> {
   await sql()`
-    INSERT INTO lesson_videos (item_id, status, video_path, error)
-    SELECT ${toItemId}, status, video_path, error FROM lesson_videos WHERE item_id = ${fromItemId}
+    INSERT INTO lesson_videos (item_id, status, video_path, error, generated_shots)
+    SELECT ${toItemId}, status, video_path, error, generated_shots FROM lesson_videos WHERE item_id = ${fromItemId}
     ON CONFLICT (item_id) DO NOTHING`;
 }

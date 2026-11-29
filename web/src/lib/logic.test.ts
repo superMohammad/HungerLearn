@@ -5,6 +5,7 @@ import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
+import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
 import { checkReadonlySql } from "./sql-guard";
 import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
@@ -538,4 +539,10 @@ test("answerCell: readiness answers show states, roles and branches in the UI la
   assert.equal(answerCell(DICTIONARIES.en, "Fahad Alotaibi"), "Fahad Alotaibi");
   assert.equal(answerCell(DICTIONARIES.en, "3"), "3");
   assert.equal(answerCell(DICTIONARIES.en, "toString"), "toString");
+});
+
+test("renderTimeoutMs: video mode adds one full video-job wait per shot; off and image keep the base budget", () => {
+  assert.equal(renderTimeoutMs("off", 5), RENDER_BASE_MS);
+  assert.equal(renderTimeoutMs("image", 5), RENDER_BASE_MS);
+  assert.equal(renderTimeoutMs("video", 5), RENDER_BASE_MS + 5 * VIDEO_JOB_MAX_MS);
 });

@@ -6,13 +6,15 @@
  *
  * Needs: git, Node 22+, pnpm, uv, Docker (running).
  * Usage (bash/zsh):
- *   LLM_BASE_URL=<…/v1> LLM_MODEL=<model> LLM_API_KEY=<key> DEMO_PASSWORD=<min 8 chars> LLM_PRICES_USD_PER_MTOK='<json>' node scripts/setup-teammate.mjs
+ *   LLM_BASE_URL=<…/v1> LLM_MODEL=<model> LLM_API_KEY=<key> LLM_CONCURRENCY=<n> DEMO_PASSWORD=<min 8 chars> LLM_PRICES_USD_PER_MTOK='<json>' node scripts/setup-teammate.mjs
  * Usage (PowerShell):
- *   $env:LLM_BASE_URL="…"; $env:LLM_MODEL="…"; $env:LLM_API_KEY="…"; $env:DEMO_PASSWORD="…"; $env:LLM_PRICES_USD_PER_MTOK='…'; node scripts/setup-teammate.mjs
+ *   $env:LLM_BASE_URL="…"; $env:LLM_MODEL="…"; $env:LLM_API_KEY="…"; $env:LLM_CONCURRENCY="…"; $env:DEMO_PASSWORD="…"; $env:LLM_PRICES_USD_PER_MTOK='…'; node scripts/setup-teammate.mjs
  * Examples: OpenRouter  LLM_BASE_URL=https://openrouter.ai/api/v1  LLM_MODEL=google/gemma-4-…  LLM_API_KEY=sk-or-…
  *           Ollama      LLM_BASE_URL=http://localhost:11434/v1  LLM_MODEL=gemma4:latest  LLM_API_KEY=ollama
  * LLM_PRICES_USD_PER_MTOK: USD per million tokens for that model, e.g. '{"gemma4:latest":{"input":0,"output":0}}' for
  * local Ollama (an explicit 0), or the endpoint's published price. There is no default price.
+ * LLM_CONCURRENCY: LLM requests in flight (web and docproc): 1 for Ollama, which serves one at a time; a hosted
+ * endpoint can take more (e.g. 8), up to its rate limit.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -52,6 +54,8 @@ runMain(() => {
   const llmBaseUrl = requiredEnv("LLM_BASE_URL", "an OpenAI-compatible base URL ending in /v1 (OpenRouter, your own Ollama, …)");
   const llmModel = requiredEnv("LLM_MODEL", "the model name at that endpoint");
   const llmApiKey = requiredEnv("LLM_API_KEY", "the endpoint's API key (any non-empty value for Ollama)");
+  const llmConcurrency = requiredEnv("LLM_CONCURRENCY", "LLM requests in flight: 1 for Ollama, e.g. 8 for a hosted endpoint");
+  if (!/^[1-9]\d*$/.test(llmConcurrency)) throw new CheckFailed(`LLM_CONCURRENCY must be a positive integer, got "${llmConcurrency}"`);
   const llmPrices = requiredEnv("LLM_PRICES_USD_PER_MTOK", `USD per million tokens as JSON, e.g. {"${llmModel}":{"input":0,"output":0}} for local Ollama`);
   /** @type {unknown} */
   let priceTable;
@@ -105,6 +109,7 @@ runMain(() => {
     `DOCPROC_LLM_API_KEY=${llmApiKey}`,
     "DOCPROC_LLM_TIMEOUT_S=300",
     "DOCPROC_LLM_REASONING_EFFORT=high",
+    `DOCPROC_LLM_CONCURRENCY=${llmConcurrency}`,
     "DOCPROC_EMBEDDINGS=embeddinggemma",
     "DOCPROC_EMBEDDING_MODEL=google/embeddinggemma-2",
     "DOCPROC_EMBEDDING_DIM=768",
@@ -126,15 +131,17 @@ runMain(() => {
     `LLM_API_KEY=${llmApiKey}`,
     "LLM_REASONING_EFFORT=high",
     `LLM_PRICES_USD_PER_MTOK='${llmPricesLine}'`,
+    `LLM_CONCURRENCY=${llmConcurrency}`,
     `DOCPROC_DIR=${DOCPROC}`,
     `DOCPROC_BIN=${venvTool(venvBin(DOCPROC, venv), "docproc")}`,
-    "# hlmedia needs CUDA: lesson video renders fail on this laptop. That is expected.",
+    "# Lesson videos render on the project owner's machine only: renders fail on this laptop. That is expected.",
     `MEDIA_DIR=${MEDIA}`,
     `MEDIA_BIN=${venvTool(venvBin(MEDIA, ".venv"), "hlmedia")}`,
     `MEDIA_OUT_DIR=${mediaOut}`,
+    "HLMEDIA_TTS=none",
+    "HLMEDIA_VISUALS=off",
     `UPLOAD_DIR=${uploads}`,
     `TRAINING_PROMPT_PATH=${path.join(REPO, "hunger-learn-training-generator-prompt.md")}`,
-    "OLLAMA_URL=http://localhost:11434",
     `DEMO_PASSWORD=${demoPassword}`,
     "",
   ].join("\n"));

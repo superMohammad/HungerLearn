@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { composeQuestion, composeScreen, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { composeQuestion, composeScreen, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, DICTIONARIES } from "./i18n";
@@ -238,6 +238,15 @@ test("composeQuestion hides the key and falls back to the lesson when the spec i
   assert.ok(!JSON.stringify(spec).includes("correct"));
   const broken = composeQuestion(ID, "exam", question({ format: "order_steps", options: [], correct_order: ["only one"] }), LESSON);
   assert.equal(broken.kind, "lesson");
+});
+
+test("isAnswerable: an empty order question or a choice question with under two options cannot be answered (#38)", () => {
+  assert.equal(isAnswerable(ID, question({})), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["first", "second"] })), true);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: [] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "order_steps", options: [], correct_order: ["only one"] })), false);
+  assert.equal(isAnswerable(ID, question({ options: [{ text: "only", correct: true, misconception: null }] })), false);
+  assert.equal(isAnswerable(ID, question({ format: "checklist", options: [] })), false);
 });
 
 const VIDEO = { url: "/api/media/v1", orientation: "portrait" as const };

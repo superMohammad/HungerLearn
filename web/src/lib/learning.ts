@@ -1,13 +1,13 @@
 import "server-only";
 import { netChanges } from "@/lib/carry-over";
-import { composeScreen, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
+import { composeScreen, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
 import { sql } from "@/lib/db";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
 import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
-import type { Confidence, HlDocument, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
+import type { Confidence, HlDocument, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload, TrainingItem } from "@/lib/types";
 
 export type ProcedureProgress = { documentId: string; documentTitle: string; procedureKey: string; title: string; state: MasteryState };
 
@@ -91,7 +91,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     storedMastery(learner.learnerId, doc.documentId, procedureKey),
   ]);
   const lesson = items.find((i): i is LessonItem => i.kind === "lesson");
-  const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
+  const questions = answerableQuestions(items, doc.documentId, versionId, procedureKey);
   if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title };
   const refreshing = stored !== null && stored.state === "needs_refresh" && uploadNumber(versionId) >= uploadNumber(stored.versionId);
   const changes = refreshing ? await whatChanged(doc, procedureKey, procedure.title, stored.versionId, versionId) : null;
@@ -110,6 +110,8 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     return { kind: "screen", spec: lessonSpec, title: procedure.title, changesAvailable };
   }
 
+  // Without an exam the learner can answer, the procedure cannot be passed: not ready rather than a loop (#38).
+  if (!questions.some((q) => q.kind === "exam")) return { kind: "empty", title: procedure.title };
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
   const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene });
   const step = nextStepForLayout(
@@ -123,6 +125,20 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
   return { kind: "screen", spec, title: procedure.title, changesAvailable };
+}
+
+/**
+ * The published questions a learner can be shown and answer (see isAnswerable). The others are left out of
+ * the flow and of mastery, and logged so a reviewer can fix or retire them (#38).
+ */
+function answerableQuestions(items: readonly TrainingItem[], documentId: string, versionId: string, procedureKey: string): QuestionItem[] {
+  const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
+  const answerable = questions.filter((q) => isAnswerable(q.id, q.payload));
+  if (answerable.length < questions.length) {
+    const skipped = questions.filter((q) => !answerable.includes(q)).map((q) => q.id);
+    console.warn("published questions that cannot be answered are skipped", { documentId, versionId, procedureKey, skipped });
+  }
+  return answerable;
 }
 
 export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };
@@ -142,17 +158,21 @@ async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionI
 }
 
 /**
- * Mastered once every published exam item's latest attempt is correct. "Latest" breaks created_at
- * ties by id, the same order as listAttempts, so the stored state matches the next screen.
+ * Mastered once every answerable published exam item's latest attempt is correct (an item the learner can
+ * never be shown does not block the badge, #38). "Latest" breaks created_at ties by id, the same order as
+ * listAttempts, so the stored state matches the next screen.
  */
 export async function masteryState(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<MasteryState> {
+  const exams = answerableQuestions(await listPublishedItems(documentId, versionId, procedureKey), documentId, versionId, procedureKey)
+    .filter((q) => q.kind === "exam").map((q) => q.id);
+  if (exams.length === 0) return "in_progress";
   const [row] = await sql()<{ exams: number; passed: number }[]>`
     SELECT COUNT(*)::int AS exams,
            COUNT(*) FILTER (WHERE (SELECT a.correct FROM attempts a WHERE a.item_id = i.id AND a.learner_id = ${learnerId}
                                    ORDER BY a.created_at DESC, a.id DESC LIMIT 1))::int AS passed
     FROM training_items i
     WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.procedure_key = ${procedureKey}
-      AND i.kind = 'exam' AND i.status = 'published'`;
+      AND i.kind = 'exam' AND i.status = 'published' AND i.id = ANY(${exams}::uuid[])`;
   return row.exams > 0 && row.passed === row.exams ? "mastered" : "in_progress";
 }
 

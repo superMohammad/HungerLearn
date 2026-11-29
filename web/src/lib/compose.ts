@@ -249,6 +249,12 @@ export function examRounds(exam: readonly { id: string }[], ordered: readonly At
   return { rounds, correct, total: ids.length, passed: false, due: ids.filter((id) => required.has(id) && !answered.has(id)), missed, roundEndIndex };
 }
 
+/** The last answer completed an exam round (passed or not), so the learner's next screen is the result. */
+export function roundJustEnded(exam: readonly { id: string }[], ordered: readonly AttemptLite[]): boolean {
+  const r = examRounds(exam, ordered);
+  return r.rounds > 0 && r.roundEndIndex === ordered.length - 1;
+}
+
 export type NextStep = { kind: "practice" | "exam"; itemId: string } | { kind: "result"; correct: number; total: number; passed: boolean };
 
 /**
@@ -259,7 +265,7 @@ export type NextStep = { kind: "practice" | "exam"; itemId: string } | { kind: "
  * missed rules (all practice when none matches), then only the exam items still wrong (see examRounds).
  * B5: right after a wrong exam answer the next due item is in a different format, when one is due.
  */
-export function nextStep(practice: readonly StepItem[], exam: readonly StepItem[], attempts: readonly AttemptLite[], retake = false): NextStep {
+export function nextStep(practice: readonly StepItem[], exam: readonly StepItem[], attempts: readonly AttemptLite[], retake: boolean): NextStep {
   const known = new Set([...practice, ...exam].map((i) => i.id));
   const ordered = attempts.filter((a) => known.has(a.itemId)).sort((x, y) => x.at - y.at);
   const r = examRounds(exam, ordered);
@@ -301,7 +307,7 @@ export type LayoutStepItem = StepItem & { scene: string | null };
  */
 export function nextStepForLayout(
   layout: Layout, video: LayoutVideo | null,
-  practice: readonly LayoutStepItem[], exam: readonly LayoutStepItem[], attempts: readonly AttemptLite[], retake = false,
+  practice: readonly LayoutStepItem[], exam: readonly LayoutStepItem[], attempts: readonly AttemptLite[], retake: boolean,
 ): NextStep {
   const fits = (i: LayoutStepItem) => fitsLayout(layout, i, video);
   return nextStep(orderForLayout(practice, fits), orderForLayout(exam, fits), attempts, retake);

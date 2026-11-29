@@ -9,9 +9,7 @@ import type { Dict } from "@/lib/i18n";
 import { branchName } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerProgress } from "@/lib/learning";
-import { learnerOpenSessions } from "@/lib/live-sessions";
 import { nameFor } from "@/lib/names";
-import { JoinSessionForm } from "@/components/session-forms";
 import { TitleTranslation } from "@/components/title-translation";
 import { getLearner } from "@/lib/repo";
 
@@ -30,9 +28,8 @@ async function LearnerHome() {
   await connection();
   const learnerId = await ensureLearner();
   const [learner, t, lang] = await Promise.all([getLearner(learnerId), getDict(), getLang()]);
-  const [progress, sessions, scores] = await Promise.all([
-    learnerProgress(learner), learnerOpenSessions(learnerId), examScores({ learnerId, role: learner.role }),
-  ]);
+  // Live sessions are hidden until meeting links replace them (plan 1.8); their routes and tables stay.
+  const [progress, scores] = await Promise.all([learnerProgress(learner), examScores({ learnerId, role: learner.role })]);
   // Built from the learner's procedures at render time, so the notice follows the UI language.
   const updated = progress.filter((p) => p.state === "needs_refresh");
   // One list for the count and the markers: a badge is a procedure whose mastery row is "mastered".
@@ -70,29 +67,6 @@ async function LearnerHome() {
           ))}
         </section>
       ) : null}
-
-      <section className="mb-6 rounded-3xl border border-line bg-surface p-5" aria-labelledby="live-sessions">
-        <h2 id="live-sessions" className="mb-3 text-lg font-bold">{sessions.length > 0 ? t.sessions.yourSessions : t.sessions.join.title}</h2>
-        {sessions.map((session) => {
-          const included = progress.filter((p) => p.documentId === session.documentId && session.procedureKeys.includes(p.procedureKey));
-          return (
-            <div key={session.id} className="mb-4">
-              <p className="font-semibold" dir="auto">{session.title}</p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {included.map((p) => (
-                  <li key={p.procedureKey}>
-                    <Link href={`/learn/${p.documentId}/${p.procedureKey}`} className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-line px-3 text-sm hover:border-brand">
-                      <span dir="auto">{p.title}</span>
-                      <span className="text-xs text-ink-soft">{t.labels.mastery[p.state]}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-        <JoinSessionForm />
-      </section>
 
       <h2 className="mb-3 text-lg font-bold">{t.learn.yourProcedures}</h2>
       {progress.length === 0 ? <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{t.learn.nothingPublished}</p> : null}

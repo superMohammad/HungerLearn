@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AskBox } from "@/components/ask-box";
@@ -11,6 +12,18 @@ import { getDict } from "@/lib/i18n-server";
 import { ROLES, type Role } from "@/lib/types";
 
 const field = "min-h-11 rounded-xl border border-line bg-bg px-3";
+/** Rows of "Needs training" shown before "Show all (N)": the full list can run to hundreds. */
+const NEEDS_TRAINING_SHOWN = 20;
+
+/** The same filters with ?all=1, so "Show all" keeps the role, branch and learner chosen. */
+function showAllHref(filter: ReadinessFilter): string {
+  const query = new URLSearchParams();
+  if (filter.role !== null) query.set("role", filter.role);
+  if (filter.branch !== null) query.set("branch", filter.branch);
+  if (filter.learnerId !== null) query.set("learner", filter.learnerId);
+  query.set("all", "1");
+  return `/admin/readiness?${query.toString()}`;
+}
 
 function parseFilter(params: Record<string, string | string[] | undefined>): ReadinessFilter {
   const one = (k: string): string | null => (typeof params[k] === "string" && params[k] !== "" ? (params[k] as string) : null);
@@ -21,7 +34,9 @@ function parseFilter(params: Record<string, string | string[] | undefined>): Rea
 async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/admin/readiness">["searchParams"] }) {
   await connection();
   await ensureAdmin();
-  const filter = parseFilter(await searchParams);
+  const params = await searchParams;
+  const filter = parseFilter(params);
+  const showAll = params.all === "1";
   const [rows, learners, t, scores] = await Promise.all([
     readinessRows(filter), listLearners(), getDict(),
     examScores({ ...(filter.learnerId === null ? {} : { learnerId: filter.learnerId }), ...(filter.role === null ? {} : { role: filter.role }) }),
@@ -33,6 +48,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
   const r = t.admin.readiness;
   const { procedures, branches } = summarize(rows);
   const retrain = rows.filter((r) => r.state !== "mastered");
+  const retrainShown = showAll ? retrain : retrain.slice(0, NEEDS_TRAINING_SHOWN);
   const mastered = rows.filter((r) => r.state === "mastered").length;
   const branchNames = [...new Set(learners.map((l) => l.branch))].sort();
 
@@ -128,7 +144,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
               </tr>
             </thead>
             <tbody>
-              {retrain.map((row) => (
+              {retrainShown.map((row) => (
                 <tr key={`${row.learnerId}-${row.procedureKey}`} className="border-b border-line last:border-0">
                   <td className="py-2 pe-4 font-medium"><span dir="auto">{row.name}</span></td>
                   <td className="py-2 pe-4">{t.labels.role[row.role]}</td>
@@ -146,6 +162,11 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
             </tbody>
           </table>
         </div>
+        {retrainShown.length < retrain.length ? (
+          <Link href={showAllHref(filter)} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">
+            {r.showAll(retrain.length)}
+          </Link>
+        ) : null}
       </Card>
     </div>
   );

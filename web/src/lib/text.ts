@@ -108,3 +108,16 @@ export function joinOptionTexts(texts: readonly string[]): string {
   const separator = textDirection(texts.join(" ")) === "rtl" ? "، " : ", ";
   return texts.join(separator);
 }
+
+const CLAUSE_IDS = /\s*\(\s*C\d+(?:\s*[,،]\s*C\d+)*\s*\)/g;
+
+/** Learner-facing text without clause ids such as "(C1)" or "(C2، C3)"; learners never see document ids. */
+export function stripClauseIds(text: string): string {
+  return text.replace(CLAUSE_IDS, "").replace(/\s+([.,،؛;:!?؟])/g, "$1").trim();
+}
+
+/** The feedback already quotes the source, so the separate quote block would repeat it. */
+export function feedbackHasQuote(feedback: string, quote: string): boolean {
+  const q = normalizeText(quote);
+  return q !== "" && normalizeText(feedback).includes(q);
+}

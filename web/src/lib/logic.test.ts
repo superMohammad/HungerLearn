@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badgesFor, composeQuestion, composeScreen, examRounds, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, passMark, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
+import { badgesFor, composeQuestion, composeScreen, examRounds, roundJustEnded, isAnswerable, levelFor, nextStep, nextStepForLayout, orderForLayout, passMark, preferredLayout, skipsLessonInAuto, type ScreenSpec } from "./compose";
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
 import { checkReadonlySql } from "./sql-guard";
-import { joinOptionTexts, joinOrderedSteps, normalizeText, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
+import { feedbackHasQuote, joinOptionTexts, joinOrderedSteps, normalizeText, stripClauseIds, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -176,15 +176,15 @@ test("order steps are never shown already in order, and the shuffle is stable", 
 
 test("flow: practice first, then the exam; a failed round shows the result, and a retake practises then re-asks", () => {
   const p = [{ id: "p1", format: "mcq" }, { id: "p2", format: "mcq" }] as const, e = [{ id: "e1", format: "mcq" }] as const;
-  assert.deepEqual(nextStep(p, e, []), { kind: "practice", itemId: "p1" });
+  assert.deepEqual(nextStep(p, e, [], false), { kind: "practice", itemId: "p1" });
   const practiced = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: false, at: 2 }];
-  assert.deepEqual(nextStep(p, e, practiced), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep(p, e, practiced, false), { kind: "exam", itemId: "e1" });
   const failed = [...practiced, { itemId: "e1", correct: false, at: 3 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "result", correct: 0, total: 1, passed: false }, "the result screen waits for the learner");
+  assert.deepEqual(nextStep(p, e, failed, false), { kind: "result", correct: 0, total: 1, passed: false }, "the result screen waits for the learner");
   assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p1" });
   const repracticed = [...failed, { itemId: "p1", correct: true, at: 4 }, { itemId: "p2", correct: true, at: 5 }];
-  assert.deepEqual(nextStep(p, e, repracticed), { kind: "exam", itemId: "e1" }, "a started retake goes on without the flag");
-  assert.deepEqual(nextStep(p, e, [...repracticed, { itemId: "e1", correct: true, at: 6 }]), { kind: "result", correct: 1, total: 1, passed: true });
+  assert.deepEqual(nextStep(p, e, repracticed, false), { kind: "exam", itemId: "e1" }, "a started retake goes on without the flag");
+  assert.deepEqual(nextStep(p, e, [...repracticed, { itemId: "e1", correct: true, at: 6 }], false), { kind: "result", correct: 1, total: 1, passed: true });
 });
 
 test("exam round: a wrong answer does not interrupt it; 2 of 3 passes, 1 of 3 shows the result with a retake", () => {
@@ -192,18 +192,18 @@ test("exam round: a wrong answer does not interrupt it; 2 of 3 passes, 1 of 3 sh
   const e = [{ id: "e1", format: "mcq", rule: "r1" }, { id: "e2", format: "mcq", rule: "r2" }, { id: "e3", format: "mcq", rule: "r3" }] as const;
   const practiced = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 }, { itemId: "p3", correct: true, at: 3 }];
   const oneWrong = [...practiced, { itemId: "e1", correct: false, at: 4 }];
-  assert.deepEqual(nextStep(p, e, oneWrong), { kind: "exam", itemId: "e2" }, "the round goes on after a wrong answer");
+  assert.deepEqual(nextStep(p, e, oneWrong, false), { kind: "exam", itemId: "e2" }, "the round goes on after a wrong answer");
   const twoOfThree = [...oneWrong, { itemId: "e2", correct: true, at: 5 }, { itemId: "e3", correct: true, at: 6 }];
-  assert.deepEqual(nextStep(p, e, twoOfThree), { kind: "result", correct: 2, total: 3, passed: true });
+  assert.deepEqual(nextStep(p, e, twoOfThree, false), { kind: "result", correct: 2, total: 3, passed: true });
   // 1 of 3: below the pass mark. The retake practises only the missed rules (r2, r3), then re-asks e2 and e3.
   const oneOfThree = [...practiced, { itemId: "e1", correct: true, at: 4 }, { itemId: "e2", correct: false, at: 5 }, { itemId: "e3", correct: false, at: 6 }];
-  assert.deepEqual(nextStep(p, e, oneOfThree), { kind: "result", correct: 1, total: 3, passed: false });
+  assert.deepEqual(nextStep(p, e, oneOfThree, false), { kind: "result", correct: 1, total: 3, passed: false });
   assert.deepEqual(nextStep(p, e, oneOfThree, true), { kind: "practice", itemId: "p2" });
   const retaking = [...oneOfThree, { itemId: "p2", correct: true, at: 7 }, { itemId: "p3", correct: true, at: 8 }];
-  assert.deepEqual(nextStep(p, e, retaking), { kind: "exam", itemId: "e2" }, "e1 was right: it is not asked again");
+  assert.deepEqual(nextStep(p, e, retaking, false), { kind: "exam", itemId: "e2" }, "e1 was right: it is not asked again");
   const halfway = [...retaking, { itemId: "e2", correct: true, at: 9 }];
-  assert.deepEqual(nextStep(p, e, halfway), { kind: "exam", itemId: "e3" });
-  assert.deepEqual(nextStep(p, e, [...halfway, { itemId: "e3", correct: false, at: 10 }]), { kind: "result", correct: 2, total: 3, passed: true });
+  assert.deepEqual(nextStep(p, e, halfway, false), { kind: "exam", itemId: "e3" });
+  assert.deepEqual(nextStep(p, e, [...halfway, { itemId: "e3", correct: false, at: 10 }], false), { kind: "result", correct: 2, total: 3, passed: true });
 });
 
 test("passMark: at least two thirds of the exam questions", () => {
@@ -232,7 +232,7 @@ test("retake: the targeted practice stays on the rules missed when the round end
     { itemId: "e1", correct: true, at: 3 }, { itemId: "e2", correct: false, at: 4 }, { itemId: "e3", correct: false, at: 5 }];
   assert.deepEqual(nextStep(p, e, oneOfThree, true), { kind: "practice", itemId: "p2" });
   const retaking = [...oneOfThree, { itemId: "p2", correct: true, at: 6 }, { itemId: "e2", correct: true, at: 7 }];
-  assert.deepEqual(nextStep(p, e, retaking), { kind: "exam", itemId: "e3" });
+  assert.deepEqual(nextStep(p, e, retaking, false), { kind: "exam", itemId: "e3" });
 });
 
 test("retry after Not yet: the next question uses a different published format when one exists", () => {
@@ -242,39 +242,39 @@ test("retry after Not yet: the next question uses a different published format w
   assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p2" });
   // After that one, the existing order resumes: remaining practice, then the failed exam item.
   const next = [...failed, { itemId: "p2", correct: true, at: 4 }];
-  assert.deepEqual(nextStep(p, e, next), { kind: "practice", itemId: "p1" });
-  assert.deepEqual(nextStep(p, e, [...next, { itemId: "p1", correct: true, at: 5 }]), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep(p, e, next, false), { kind: "practice", itemId: "p1" });
+  assert.deepEqual(nextStep(p, e, [...next, { itemId: "p1", correct: true, at: 5 }], false), { kind: "exam", itemId: "e1" });
   // Practice all in the failed format: another due exam item in a different format comes first.
   const p2 = [{ id: "p1", format: "mcq" }] as const;
   const e2 = [{ id: "e1", format: "mcq" }, { id: "e2", format: "order_steps" }] as const;
   const failed2 = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "e1", correct: false, at: 2 }];
-  assert.deepEqual(nextStep(p2, e2, failed2), { kind: "exam", itemId: "e2" });
+  assert.deepEqual(nextStep(p2, e2, failed2, false), { kind: "exam", itemId: "e2" });
 });
 
 test("retry after Not yet: edge cases keep the grading and mastery rules", () => {
   const p = [{ id: "p1", format: "mcq" }, { id: "p2", format: "checklist" }] as const;
   const e = [{ id: "e1", format: "mcq" }, { id: "e2", format: "order_steps" }] as const;
   // A wrong practice answer is not "Not yet": no switch, the usual order.
-  assert.deepEqual(nextStep(p, e, [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: false, at: 2 }]), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep(p, e, [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: false, at: 2 }], false), { kind: "exam", itemId: "e1" });
   // An attempt on an item that is no longer published is ignored; the round goes on to the unanswered exam item.
   const failed = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 3 }, { itemId: "old", correct: true, at: 4 }];
-  assert.deepEqual(nextStep(p, e, failed), { kind: "exam", itemId: "e2" });
+  assert.deepEqual(nextStep(p, e, failed, false), { kind: "exam", itemId: "e2" });
   // 1 of 2 is below the pass mark: result, then a retake asks the practice again and only the wrong exam item.
   const roundOver = [...failed, { itemId: "e2", correct: true, at: 5 }];
-  assert.deepEqual(nextStep(p, e, roundOver), { kind: "result", correct: 1, total: 2, passed: false });
+  assert.deepEqual(nextStep(p, e, roundOver, false), { kind: "result", correct: 1, total: 2, passed: false });
   assert.deepEqual(nextStep(p, e, roundOver, true), { kind: "practice", itemId: "p1" });
   const redone = [...roundOver, { itemId: "p1", correct: true, at: 6 }, { itemId: "p2", correct: true, at: 7 }];
-  assert.deepEqual(nextStep(p, e, redone), { kind: "exam", itemId: "e1" });
-  assert.deepEqual(nextStep(p, e, [...redone, { itemId: "e1", correct: true, at: 8 }]), { kind: "result", correct: 2, total: 2, passed: true });
+  assert.deepEqual(nextStep(p, e, redone, false), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep(p, e, [...redone, { itemId: "e1", correct: true, at: 8 }], false), { kind: "result", correct: 2, total: 2, passed: true });
 });
 
 test("flow: attempts with the same timestamp count in the given order (latest = last listed)", () => {
   const p = [{ id: "p1", format: "mcq" }] as const, e = [{ id: "e1", format: "mcq" }] as const;
   const base = [{ itemId: "p1", correct: true, at: 1 }];
   // Wrong then right: round 1 fails, the second answer is the retake and passes it.
-  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: false, at: 2 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "result", correct: 1, total: 1, passed: true });
+  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: false, at: 2 }, { itemId: "e1", correct: true, at: 2 }], false), { kind: "result", correct: 1, total: 1, passed: true });
   // Right then wrong: round 1 already passed, and a pass is final.
-  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 2 }]), { kind: "result", correct: 1, total: 1, passed: true });
+  assert.deepEqual(nextStep(p, e, [...base, { itemId: "e1", correct: true, at: 2 }, { itemId: "e1", correct: false, at: 2 }], false), { kind: "result", correct: 1, total: 1, passed: true });
 });
 
 test("retry after Not yet: with a single published format the existing retry flow is kept", () => {
@@ -284,7 +284,7 @@ test("retry after Not yet: with a single published format the existing retry flo
     { itemId: "e1", correct: true, at: 3 }, { itemId: "e2", correct: false, at: 4 }];
   assert.deepEqual(nextStep(p, e, failed, true), { kind: "practice", itemId: "p1" });
   const redone = [...failed, { itemId: "p1", correct: true, at: 5 }, { itemId: "p2", correct: true, at: 6 }];
-  assert.deepEqual(nextStep(p, e, redone), { kind: "exam", itemId: "e2" });
+  assert.deepEqual(nextStep(p, e, redone, false), { kind: "exam", itemId: "e2" });
 });
 
 test("composeQuestion hides the key and falls back to the lesson when the spec is invalid", () => {
@@ -363,9 +363,9 @@ test("orderForLayout puts fitting items first, keeps order otherwise, and leaves
   assert.deepEqual(orderForLayout(items, () => false).map((i) => i.id), ["a", "b", "c", "d"]);
   // Reordering inside a phase never changes when the learner is mastered.
   const exam = orderForLayout(["e1", "e2"].map((id) => ({ id, format: "mcq" as const, ok: id === "e2" })), (i) => i.ok);
-  assert.deepEqual(nextStep([], exam, []), { kind: "exam", itemId: "e2" });
-  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }]), { kind: "exam", itemId: "e1" });
-  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }, { itemId: "e1", correct: true, at: 2 }]), { kind: "result", correct: 2, total: 2, passed: true });
+  assert.deepEqual(nextStep([], exam, [], false), { kind: "exam", itemId: "e2" });
+  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }], false), { kind: "exam", itemId: "e1" });
+  assert.deepEqual(nextStep([], exam, [{ itemId: "e2", correct: true, at: 1 }, { itemId: "e1", correct: true, at: 2 }], false), { kind: "result", correct: 2, total: 2, passed: true });
 });
 
 test("B5 retry beats the B6 layout: after a failed checklist exam the partner tablet gets another format, in the standard layout", () => {
@@ -375,7 +375,7 @@ test("B5 retry beats the B6 layout: after a failed checklist exam the partner ta
   ];
   const exam = [{ id: "e-check", format: "checklist" as const, scene: null }];
   // Without a failure the layout preference picks the checklist first.
-  assert.deepEqual(nextStepForLayout("checklist", null, practice, exam, []), { kind: "practice", itemId: "p-check" });
+  assert.deepEqual(nextStepForLayout("checklist", null, practice, exam, [], false), { kind: "practice", itemId: "p-check" });
   // After "Not yet" on the checklist exam, B5 needs a different format, even though the layout prefers checklists.
   const failed = [
     { itemId: "p-check", correct: true, at: 1 }, { itemId: "p-mcq", correct: true, at: 2 }, { itemId: "e-check", correct: false, at: 3 },
@@ -545,4 +545,26 @@ test("renderTimeoutMs: video mode adds one full video-job wait per shot; off and
   assert.equal(renderTimeoutMs("off", 5), RENDER_BASE_MS);
   assert.equal(renderTimeoutMs("image", 5), RENDER_BASE_MS);
   assert.equal(renderTimeoutMs("video", 5), RENDER_BASE_MS + 5 * VIDEO_JOB_MAX_MS);
+});
+
+test("stripClauseIds removes clause ids such as (C1) or (C2، C3) from learner-facing feedback", () => {
+  assert.equal(stripClauseIds("Wait 10 minutes (C1)."), "Wait 10 minutes.");
+  assert.equal(stripClauseIds("انتظر عشر دقائق (C2، C3) ثم اتصل"), "انتظر عشر دقائق ثم اتصل");
+  assert.equal(stripClauseIds("Call (C12, C4) the store"), "Call the store");
+  assert.equal(stripClauseIds("Keep (Cold) items apart"), "Keep (Cold) items apart", "only clause ids, not words");
+});
+
+test("feedbackHasQuote: the quote block is hidden when the feedback already contains the quote", () => {
+  assert.equal(feedbackHasQuote("As the manual says: «اتصل بالمتجر قبل المغادرة» so call.", "اتصل بالمتجر قبل المغادرة"), true);
+  assert.equal(feedbackHasQuote("Call the store first.", "Wait ten minutes at the counter"), false);
+});
+
+test("roundJustEnded: true only for the answer that completes an exam round, passed or not", () => {
+  const exam = [{ id: "e1" }, { id: "e2" }];
+  const at = (itemId: string, correct: boolean, n: number) => ({ itemId, correct, at: n });
+  assert.equal(roundJustEnded(exam, [at("p1", true, 1)]), false, "practice never ends a round");
+  assert.equal(roundJustEnded(exam, [at("e1", false, 1)]), false);
+  assert.equal(roundJustEnded(exam, [at("e1", false, 1), at("e2", false, 2)]), true, "failed round");
+  assert.equal(roundJustEnded(exam, [at("e1", true, 1), at("e2", true, 2)]), true, "passed round");
+  assert.equal(roundJustEnded(exam, [at("e1", false, 1), at("e2", false, 2), at("p1", true, 3)]), false, "retake practice");
 });

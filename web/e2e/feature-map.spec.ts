@@ -565,6 +565,8 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const lp = await learner.newPage();
       await useLanguage(lp, lang);
       await signUpFresh(lp, "courier", `f09-courier-${lang}`);
+      // Live sessions are off the menus (meeting links replace them, plan 1.8); the join page stays reachable by URL.
+      await lp.goto("/learn/join");
       await lp.locator('input[name="code"]').fill(code.toLowerCase());
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
@@ -575,6 +577,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const pp = await partner.newPage();
       await useLanguage(pp, lang);
       await signUpFresh(pp, "employee", `f09-employee-${lang}`);
+      await pp.goto("/learn/join");
       await pp.locator('input[name="code"]').fill(code);
       await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       const partnerJoin = pp.locator("form").filter({ has: pp.locator('input[name="code"]') });
@@ -606,7 +609,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       await page.goto("/admin/sessions/not-a-session-id");
       await expect(page.getByText(t.errors.notFound)).toBeVisible();
 
-      await lp.goto("/learn");
+      await lp.goto("/learn/join");
       await lp.locator('input[name="code"]').fill(code);
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.code);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
@@ -10,14 +11,16 @@ import { nextScreen } from "@/lib/learning";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { learnerKnowledge } from "@/lib/knowledge";
-import { getDocument, getLearner } from "@/lib/repo";
+import { findDocument, findProcedureByKey, getLearner } from "@/lib/repo";
 
 async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[lang]/learn/[doc]/[proc]">["params"]; searchParams: PageProps<"/[lang]/learn/[doc]/[proc]">["searchParams"] }) {
   const [{ doc: documentId, proc }, query] = await Promise.all([params, searchParams]);
   await connection();
   const learnerId = await ensureLearner();
-  const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), getDocument(documentId), getDict(), getLang()]);
-  if (doc.role !== learner.role) throw new Error(`Procedure ${documentId}/${proc} is for role ${doc.role}, not ${learner.role}`);
+  const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), findDocument(documentId), getDict(), getLang()]);
+  // A bad or foreign URL is a 404, not an error page: unknown document, other role, or no such procedure now.
+  if (doc === null || doc.role !== learner.role || doc.currentVersionId === null) notFound();
+  if (await findProcedureByKey(documentId, doc.currentVersionId, proc) === null) notFound();
   const mode = query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.retake === "1" ? "retake" : query.start === "1" ? "questions" : "auto";
   const [screen, knowledge] = await Promise.all([nextScreen(learner, doc, proc, mode), learnerKnowledge(learner, documentId, proc)]);
   const key = screen.kind === "screen" ? (screen.spec.kind === "question" ? screen.spec.itemId : screen.spec.kind) : screen.kind;
@@ -37,7 +40,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
       {screen.kind === "mastered" ? (
         <div className="grid gap-3">
           <p className="rounded-3xl bg-accent p-8 text-center text-xl font-bold text-on-accent">{t.learn.masteredBanner}</p>
-          <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link>
+          {screen.hasLesson ? <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link> : null}
         </div>
       ) : null}
       {screen.kind === "result" ? (
@@ -51,7 +54,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
               {t.learn.result.retake}
             </Link>
           )}
-          <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link>
+          {screen.hasLesson ? <Link href={`/learn/${documentId}/${proc}?lesson=1`} className="text-center text-sm underline underline-offset-4">{t.learn.reviewLesson}</Link> : null}
         </div>
       ) : null}
       {screen.kind === "empty" ? <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{t.learn.empty}</p> : null}

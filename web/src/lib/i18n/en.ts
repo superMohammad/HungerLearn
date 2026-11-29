@@ -300,6 +300,8 @@ export const en: Dict = {
     correctAnswer: "The right answer:",
     mastered: "You passed this procedure and earned a new badge",
     seeResult: "See your result",
+    startTimer: "Start the timer",
+    timeUp: "⏱ Time's up",
     next: "Next",
   },
   admin: {
@@ -491,6 +493,7 @@ export const en: Dict = {
       perProcedure: "Pass rate per procedure (%)",
       perBranch: "Branch readiness",
       needsTraining: "Needs training",
+      showAll: (n: number) => `Show all (${n})`,
       name: "Name",
       procedure: "Procedure",
       state: "Status",

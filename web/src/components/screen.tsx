@@ -7,6 +7,7 @@ import { answerAction } from "@/app/actions";
 import type { QuestionScreen, ScreenSpec } from "@/lib/compose";
 import type { AnswerResult } from "@/lib/learning";
 import { useDict, useUiDir } from "@/components/i18n-provider";
+import { feedbackHasQuote } from "@/lib/text";
 import { WhatChanged } from "@/components/what-changed";
 
 /** Renders a validated screen spec. It only arranges approved content; grading happens on the server. */
@@ -65,9 +66,13 @@ function Question({ spec }: { spec: QuestionScreen }) {
   const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(spec.timeLimitSeconds);
+  // A timed question waits for the learner's tap, so the clock never runs while they read the scene or watch the video.
+  const [started, setStarted] = useState(spec.timeLimitSeconds === null);
+  const [timedOut, setTimedOut] = useState(false);
 
-  function submit(confidence: "sure" | "unsure", timedOut: boolean): void {
+  function submit(confidence: "sure" | "unsure", outOfTime: boolean): void {
     setFailed(false);
+    setTimedOut(outOfTime);
     startTransition(async () => {
       try {
         const answer =
@@ -75,7 +80,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
             ? { format: spec.format, selected: [...draft.selected] }
             : spec.format === "order_steps"
               ? { format: spec.format, order: draft.order }
-              : { format: spec.format, choice: timedOut ? -1 : (draft.choice ?? -1) };
+              : { format: spec.format, choice: outOfTime ? -1 : (draft.choice ?? -1) };
         const outcome = await answerAction({ itemId: spec.itemId, answer, confidence });
         if (outcome.ok) setResult(outcome.result);
         else setFailed(true);
@@ -89,7 +94,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
 
   // timed_decision countdown: one tick per second; running out submits a timed-out (wrong) answer.
   useEffect(() => {
-    if (secondsLeft === null || secondsLeft <= 0 || result !== null || pending) return;
+    if (!started || secondsLeft === null || secondsLeft <= 0 || result !== null || pending) return;
     const t = window.setTimeout(() => {
       if (secondsLeft === 1) submit("unsure", true);
       setSecondsLeft(secondsLeft - 1);
@@ -122,7 +127,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
         <p className="text-xs font-semibold tracking-wide text-ink-soft">
           {t.screen.phase[spec.phase]} · {t.labels.format[spec.format]}
         </p>
-        {secondsLeft !== null && result === null ? (
+        {started && secondsLeft !== null && result === null ? (
           <p className="num rounded-full bg-accent px-4 py-1 text-lg font-bold text-on-accent" aria-live="polite">{t.common.seconds(secondsLeft)}</p>
         ) : null}
       </div>
@@ -135,6 +140,7 @@ function Question({ spec }: { spec: QuestionScreen }) {
             <p className="text-lg leading-relaxed">{spec.scene}</p>
           </section>
         ) : spec.scene !== null ? <p className="mb-4 rounded-2xl bg-surface-2 p-4 text-lg">{spec.scene}</p> : null}
+        {started ? (
         <fieldset disabled={result !== null || pending}>
           <legend className="mb-3 text-lg font-bold">{spec.prompt}</legend>
 
@@ -185,9 +191,14 @@ function Question({ spec }: { spec: QuestionScreen }) {
           ) : null}
 
         </fieldset>
+        ) : (
+          <button type="button" onClick={() => setStarted(true)} className="min-h-12 w-full cursor-pointer rounded-2xl bg-accent px-6 text-lg font-bold text-on-accent hover:bg-accent-strong">
+            {t.screen.startTimer}
+          </button>
+        )}
         </div>
 
-        {result === null ? (
+        {started && result === null ? (
           <div className="mt-5">
             <p className="mb-2 text-sm font-semibold text-ink-soft">{t.screen.confidence}</p>
             <div className="grid grid-cols-2 gap-3">
@@ -205,17 +216,19 @@ function Question({ spec }: { spec: QuestionScreen }) {
 
       {result !== null ? (
         <section aria-live="polite" className={`rounded-3xl border-2 p-5 ${result.correct ? "border-brand bg-surface-2" : "border-ember bg-ember-bg"}`}>
-          <p className="text-xl font-bold">{result.correct ? t.screen.correct : t.screen.wrong}</p>
+          <p className="text-xl font-bold">{result.correct ? t.screen.correct : timedOut ? t.screen.timeUp : t.screen.wrong}</p>
           {!result.correct ? <p className="mt-2">{t.screen.correctAnswer} <strong dir="auto">{result.correctAnswer}</strong></p> : null}
           <p className="mt-2" dir="auto">{result.feedback}</p>
-          <blockquote className="source-quote mt-3 border-s-4 border-accent ps-3" dir="auto">«{result.quote}»</blockquote>
+          {feedbackHasQuote(result.feedback, result.quote) ? null : (
+            <blockquote className="source-quote mt-3 border-s-4 border-accent ps-3" dir="auto">«{result.quote}»</blockquote>
+          )}
           {result.state === "mastered" ? (
             <p className="mt-3 rounded-2xl bg-accent p-4 text-center text-lg font-bold text-on-accent">{t.screen.mastered}</p>
           ) : null}
           <div className="mt-4">
             {/* After the round's last answer the next screen is the result ("You got 2 of 3"), passed or not. */}
             <button type="button" onClick={() => { router.replace(`${pathname}?start=1`); router.refresh(); }} className="min-h-12 cursor-pointer rounded-2xl bg-brand px-6 font-bold text-bg">
-              {result.state === "mastered" ? t.screen.seeResult : t.screen.next}
+              {result.roundOver ? t.screen.seeResult : t.screen.next}
             </button>
           </div>
         </section>

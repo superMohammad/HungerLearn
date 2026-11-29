@@ -30,10 +30,16 @@ function toDocument(r: DocumentRow): HlDocument {
 }
 
 export async function getDocument(documentId: string): Promise<HlDocument> {
+  const doc = await findDocument(documentId);
+  if (doc === null) throw new Error(`Unknown document_id=${documentId}`);
+  return doc;
+}
+
+/** The document, or null when no document has this id (pages answer 404 for a bad URL). */
+export async function findDocument(documentId: string): Promise<HlDocument | null> {
   const rows = await sql()<DocumentRow[]>`
     SELECT document_id, title, role, partner_type, language, current_version_id FROM hl_documents WHERE document_id = ${documentId}`;
-  if (rows.length === 0) throw new Error(`Unknown document_id=${documentId}`);
-  return toDocument(rows[0]);
+  return rows.length === 0 ? null : toDocument(rows[0]);
 }
 
 /** Every document, newest first: the upload form derives unique ids from these, and the review queue filters by them. */
@@ -91,11 +97,17 @@ export async function getProcedure(procedureId: string): Promise<Procedure> {
 }
 
 export async function getProcedureByKey(documentId: string, versionId: string, procedureKey: string): Promise<Procedure> {
+  const procedure = await findProcedureByKey(documentId, versionId, procedureKey);
+  if (procedure === null) throw new Error(`Unknown procedure ${procedureKey} in ${documentId} ${versionId}`);
+  return procedure;
+}
+
+/** The procedure, or null when this version has no procedure with this key (pages answer 404 for a bad URL). */
+export async function findProcedureByKey(documentId: string, versionId: string, procedureKey: string): Promise<Procedure | null> {
   const rows = await sql()<ProcedureRow[]>`
     SELECT id, document_id, version_id, procedure_key, ordinal, title, title_translation, steps, stable_ids FROM procedures
     WHERE document_id = ${documentId} AND version_id = ${versionId} AND procedure_key = ${procedureKey}`;
-  if (rows.length === 0) throw new Error(`Unknown procedure ${procedureKey} in ${documentId} ${versionId}`);
-  return toProcedure(rows[0]);
+  return rows.length === 0 ? null : toProcedure(rows[0]);
 }
 
 export async function insertProcedure(p: Omit<Procedure, "id">): Promise<string> {

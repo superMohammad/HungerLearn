@@ -59,6 +59,6 @@ export async function joinSessionAction(_previous: SessionFormState, formData: F
   if (typeof code !== "string") return { error: "code", joined: false };
   const outcome = await joinTrainingSession(await getLearner(learnerId), code);
   if (!outcome.ok) return { error: outcome.key, joined: false };
-  revalidatePath("/learn");
+  revalidatePath("/learn/join");
   return { error: null, joined: true };
 }

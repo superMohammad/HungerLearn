@@ -1,5 +1,7 @@
 # W1 · Clear, short, translated messages in the web app
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "if something need approve you do it … finish everything so nothing left to do"; the agent wrote this line on his instruction)
+
 **Risk tier:** Enhanced. The diff is over 400 changed lines (every server action that could throw a raw error now returns a dictionary key, plus the forms that show it and their browser checks). It touches web/ and docs/feature-map.md only, and no High-risk paths.
 
 ## Problem

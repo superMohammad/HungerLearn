@@ -1,5 +1,7 @@
 # Translated procedure titles
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "if something need approve you do it … finish everything so nothing left to do"; the agent wrote this line on his instruction)
+
 **Risk tier:** High-risk, because it adds a migration (`web/db/migrations/006_procedure_title_translation.sql`). It is also a pipeline change: one new LLM step. It is stacked on `feat/english-names`, which holds migration 005.
 
 ## Problem

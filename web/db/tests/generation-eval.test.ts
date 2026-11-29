@@ -124,7 +124,7 @@ test("pnpm eval:generation scores a dev original with the app's pipeline and lea
   assert.equal(report.totals.citation_accuracy.normalized, 0.5);
   assert.equal(report.totals.citation_accuracy.exact, 0.5);
   assert.equal(report.totals.silent_failures, 0, "the fabricated quote is flagged, so it is not silent");
-  assert.equal(report.totals.publishable_with_failed_check, procedures, "today a trainer may approve a flagged item");
+  assert.equal(report.totals.publishable_with_failed_check, 0, "the publication gate holds back every item with a blocking flag (W6)");
   assert.deepEqual(Object.keys(report.by_generation), ["v1/v2"]);
 
   const [doc] = report.documents;

@@ -446,6 +446,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const courierDoc = fixtures.byRole.courier.documentId;
       await useLanguage(page, lang);
       await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
       await page.goto("/admin/sessions");
       await page.locator('input[name="title"]').fill(`F09 ${lang}`);
       await page.locator('select[name="documentId"]').selectOption(courierDoc);
@@ -462,6 +463,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const lp = await learner.newPage();
       await useLanguage(lp, lang);
       await signIn(lp, "khalid@hungerlearn.test");
+      await expect(lp).toHaveURL(/\/learn$/);
       await lp.locator('input[name="code"]').fill(code.toLowerCase());
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
@@ -472,9 +474,10 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const pp = await partner.newPage();
       await useLanguage(pp, lang);
       await signIn(pp, "laymouna@hungerlearn.test");
+      await expect(pp).toHaveURL(/\/learn$/);
       await pp.locator('input[name="code"]').fill(code);
       await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
-      await expect(pp.getByRole("alert")).toHaveText(t.sessions.errors.role);
+      await expect(pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.role);
 
       // The admin's board polls every 5 s; the courier appears without a manual reload.
       await expect(page.locator("table tbody tr")).toHaveCount(1, { timeout: 15_000 });
@@ -484,7 +487,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       await lp.goto("/learn");
       await lp.locator('input[name="code"]').fill(code);
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
-      await expect(lp.getByRole("alert")).toHaveText(t.sessions.errors.code);
+      await expect(lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.code);
       await learner.close();
       await partner.close();
     });

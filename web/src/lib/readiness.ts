@@ -56,7 +56,7 @@ export function summarize(rows: ReadinessRow[]): { procedures: ProcedureReadines
 
 // ---------------------------------------------------------------- ask in plain Arabic
 
-const PROMPT_VERSION = "ask-v2";
+const PROMPT_VERSION = "ask-v3";
 const MAX_ROWS = 50;
 const SqlSchema = z.object({ sql: z.string(), answer_intro: z.string() });
 
@@ -64,7 +64,7 @@ const VIEW_DOC = `View readiness_v (one row per learner × trained procedure of 
   learner_id text, name text (the learner's name in English, Latin letters), role text ('courier'|'partner'|'employee'), branch text,
   document_id text, procedure_key text, procedure_title text,
   state text ('not_started'|'in_progress'|'mastered'|'needs_refresh'),
-  confident_wrong int (answers marked "sure" that were wrong: highest risk), updated_at timestamptz`;
+  confident_wrong int (items of the current version whose first answer was marked "sure" and was wrong: highest risk), updated_at timestamptz`;
 
 export type AskResult = { question: string; sql: string; intro: string; columns: string[]; rows: string[][] };
 

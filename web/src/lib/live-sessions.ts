@@ -136,7 +136,8 @@ export async function joinTrainingSession(learner: Learner, typedCode: string): 
 
 /**
  * The live board of a session: each member's mastery state per session procedure, and their confident-wrong
- * answers on those procedure keys across all versions of the document (the same count readiness_v reports).
+ * count: items of the document's current version whose first answer was "sure" and wrong (the same rule as
+ * readiness_v, migration 010).
  */
 export async function sessionBoard(session: TrainingSession): Promise<Board> {
   const [members, mastery, wrong] = await Promise.all([
@@ -146,10 +147,15 @@ export async function sessionBoard(session: TrainingSession): Promise<Board> {
       SELECT ma.learner_id, ma.procedure_key, ma.state FROM mastery ma JOIN session_members m ON m.learner_id = ma.learner_id
       WHERE m.session_id = ${session.id} AND ma.document_id = ${session.documentId} AND ma.procedure_key = ANY(${session.procedureKeys})`,
     sql()<{ learner_id: string; procedure_key: string; count: number }[]>`
-      SELECT a.learner_id, a.procedure_key, COUNT(*)::int AS count FROM attempts a JOIN session_members m ON m.learner_id = a.learner_id
-      WHERE m.session_id = ${session.id} AND a.document_id = ${session.documentId} AND a.procedure_key = ANY(${session.procedureKeys})
-        AND a.confidence = 'sure' AND NOT a.correct
-      GROUP BY a.learner_id, a.procedure_key`,
+      SELECT f.learner_id, f.procedure_key, COUNT(*)::int AS count
+      FROM (SELECT DISTINCT ON (a.learner_id, a.item_id) a.learner_id, a.procedure_key, a.confidence, a.correct
+            FROM attempts a
+            JOIN session_members m ON m.learner_id = a.learner_id
+            JOIN hl_documents d ON d.document_id = a.document_id AND d.current_version_id = a.version_id
+            WHERE m.session_id = ${session.id} AND a.document_id = ${session.documentId} AND a.procedure_key = ANY(${session.procedureKeys})
+            ORDER BY a.learner_id, a.item_id, a.created_at, a.id) f
+      WHERE f.confidence = 'sure' AND NOT f.correct
+      GROUP BY f.learner_id, f.procedure_key`,
   ]);
   return buildBoard({
     procedureKeys: session.procedureKeys,

@@ -1,13 +1,13 @@
 import "server-only";
 import { netChanges } from "@/lib/carry-over";
-import { composeScreen, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
+import { composeScreen, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
 import { sql } from "@/lib/db";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
 import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
-import type { Confidence, HlDocument, Language, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload } from "@/lib/types";
+import type { Confidence, HlDocument, Language, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload, TrainingItem } from "@/lib/types";
 
 export type ProcedureProgress = { documentId: string; documentTitle: string; documentLanguage: Language; procedureKey: string; title: string; titleTranslation: string | null; state: MasteryState };
 
@@ -54,6 +54,8 @@ export type LearnScreen =
  * For a learner in needs_refresh, "auto" starts with "What changed" until their first answer on the
  * current version (B7): every in-app path to the new exam goes through it. Only once the upload that
  * started the refresh is current: during the update (revised training not yet published) the old flow stays.
+ * A learner whose badge was earned on an earlier upload sees "passed", not the carried copy of the same
+ * training, when every later upload carried the procedure over unchanged (see carriedSince).
  * With nothing to show, "changes" behaves like "auto".
  */
 export type ScreenMode = "auto" | "lesson" | "questions" | "changes";
@@ -84,6 +86,28 @@ async function whatChanged(doc: HlDocument, procedureKey: string, title: string,
   return whatChangedScreen(title, learned, currentVersionId, netChanges(chain, [...new Set(ids)]));
 }
 
+/**
+ * True when every upload after `fromVersionId`, up to and including `toVersionId`, took this procedure's
+ * training over unchanged (carryPackage's carried_over events) and none generated it anew. Positive evidence,
+ * not the absence of a needs_refresh flag: a learner can pass the old training while an update is still running.
+ */
+async function carriedSince(documentId: string, procedureKey: string, fromVersionId: string, toVersionId: string): Promise<boolean> {
+  const from = uploadNumber(fromVersionId), to = uploadNumber(toVersionId);
+  if (to <= from) return false;
+  const rows = await sql()<{ version_id: string; carried: boolean; generated: boolean }[]>`
+    SELECT i.version_id, bool_or(e.action = 'carried_over') AS carried, bool_or(e.action = 'generated') AS generated
+    FROM training_items i JOIN item_events e ON e.item_id = i.id
+    WHERE i.document_id = ${documentId} AND i.procedure_key = ${procedureKey}
+      AND substring(i.version_id FROM 2)::int > ${from} AND substring(i.version_id FROM 2)::int <= ${to}
+    GROUP BY i.version_id`;
+  const byVersion = new Map(rows.map((r) => [uploadNumber(r.version_id), r]));
+  for (let v = from + 1; v <= to; v += 1) {
+    const r = byVersion.get(v);
+    if (r === undefined || !r.carried || r.generated) return false;
+  }
+  return true;
+}
+
 export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey: string, mode: ScreenMode): Promise<LearnScreen> {
   if (doc.currentVersionId === null) throw new Error(`Document ${doc.documentId} has no current version`);
   const versionId = doc.currentVersionId;
@@ -94,7 +118,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     storedMastery(learner.learnerId, doc.documentId, procedureKey),
   ]);
   const lesson = items.find((i): i is LessonItem => i.kind === "lesson");
-  const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
+  const questions = answerableQuestions(items, doc.documentId, versionId, procedureKey);
   if (lesson === undefined && questions.length === 0) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   const refreshing = stored !== null && stored.state === "needs_refresh" && uploadNumber(versionId) >= uploadNumber(stored.versionId);
   const changes = refreshing ? await whatChanged(doc, procedureKey, procedure.title, stored.versionId, versionId) : null;
@@ -103,6 +127,12 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     return { kind: "screen", spec: changes, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
   if (mode === "changes") mode = "auto";
+  // A badge earned on an earlier upload stands for a procedure carried over unchanged (#39, B8 follow-up):
+  // carried items get new ids, so the learner has no answers here yet.
+  if (stored !== null && stored.state === "mastered" && attempts.length === 0 && mode !== "lesson"
+      && await carriedSince(doc.documentId, procedureKey, stored.versionId, versionId)) {
+    return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
+  }
   const video = lesson === undefined ? null : await getLessonVideo(lesson.id);
   const portrait = doc.role === "courier";
   const ready: LayoutVideo | null = video !== null && video.status === "ready" ? { url: `/api/media/${video.itemId}`, orientation: portrait ? "portrait" : "landscape" } : null;
@@ -113,6 +143,8 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     return { kind: "screen", spec: lessonSpec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
   }
 
+  // Without an exam the learner can answer, the procedure cannot be passed: not ready rather than a loop (#38).
+  if (!questions.some((q) => q.kind === "exam")) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
   const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene });
   const step = nextStepForLayout(
@@ -126,6 +158,20 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
   return { kind: "screen", spec, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
+}
+
+/**
+ * The published questions a learner can be shown and answer (see isAnswerable). The others are left out of
+ * the flow and of mastery, and logged so a reviewer can fix or retire them (#38).
+ */
+function answerableQuestions(items: readonly TrainingItem[], documentId: string, versionId: string, procedureKey: string): QuestionItem[] {
+  const questions = items.filter((i): i is QuestionItem => i.kind !== "lesson");
+  const answerable = questions.filter((q) => isAnswerable(q.id, q.payload));
+  if (answerable.length < questions.length) {
+    const skipped = questions.filter((q) => !answerable.includes(q)).map((q) => q.id);
+    console.warn("published questions that cannot be answered are skipped", { documentId, versionId, procedureKey, skipped });
+  }
+  return answerable;
 }
 
 export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };
@@ -145,17 +191,21 @@ async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionI
 }
 
 /**
- * Mastered once every published exam item's latest attempt is correct. "Latest" breaks created_at
- * ties by id, the same order as listAttempts, so the stored state matches the next screen.
+ * Mastered once every answerable published exam item's latest attempt is correct (an item the learner can
+ * never be shown does not block the badge, #38). "Latest" breaks created_at ties by id, the same order as
+ * listAttempts, so the stored state matches the next screen.
  */
 export async function masteryState(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<MasteryState> {
+  const exams = answerableQuestions(await listPublishedItems(documentId, versionId, procedureKey), documentId, versionId, procedureKey)
+    .filter((q) => q.kind === "exam").map((q) => q.id);
+  if (exams.length === 0) return "in_progress";
   const [row] = await sql()<{ exams: number; passed: number }[]>`
     SELECT COUNT(*)::int AS exams,
            COUNT(*) FILTER (WHERE (SELECT a.correct FROM attempts a WHERE a.item_id = i.id AND a.learner_id = ${learnerId}
                                    ORDER BY a.created_at DESC, a.id DESC LIMIT 1))::int AS passed
     FROM training_items i
     WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.procedure_key = ${procedureKey}
-      AND i.kind = 'exam' AND i.status = 'published'`;
+      AND i.kind = 'exam' AND i.status = 'published' AND i.id = ANY(${exams}::uuid[])`;
   return row.exams > 0 && row.passed === row.exams ? "mastered" : "in_progress";
 }
 

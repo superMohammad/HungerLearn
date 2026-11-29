@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { approveAction, approvePackageAction, rejectPackageAction, rerenderVideoAction } from "@/app/actions";
+import { approveAction, rejectPackageAction, rerenderVideoAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmForm } from "@/components/confirm-form";
 import { ensureAdmin } from "@/components/guard";
-import { EditQuestionForm, RejectForm, ReviewForm } from "@/components/review-forms";
+import { ApprovePackageForm, EditQuestionForm, OverrideApproveForm, RejectForm, ReviewForm } from "@/components/review-forms";
 import { CheckIcon, NumText, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { citedClauses } from "@/lib/carry-over";
 import { listClauses } from "@/lib/docproc";
+import { canPublishWithFlags } from "@/lib/publication-rules";
 import { getItem, getLessonVideo, getPackage, listDocuments, listItemEvents, listReviewQueue } from "@/lib/repo";
 import { filterReviewQueue, isReviewFilter, type ReviewFilter } from "@/lib/review-queue";
 import { actorLabel, type Dict } from "@/lib/i18n";
@@ -219,8 +220,8 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
   const item = await getItem(itemId);
   const [clauses, events, pkg] = await Promise.all([listClauses(item.documentId, item.versionId), listItemEvents(item.id), getPackage(item.packageId)]);
   const reviewable = item.status === "draft" || item.status === "verified" || item.status === "approved";
+  const blocked = !canPublishWithFlags(item.flags);
   const approve = approveAction.bind(null, item.id);
-  const approveAll = approvePackageAction.bind(null, item.packageId);
   const reject = rejectPackageAction.bind(null, item.packageId);
   const shots = item.kind === "lesson" ? (item.payload.video?.shots ?? []) : [];
 
@@ -261,9 +262,16 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
         <section className="mt-6 grid gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             {item.status !== "approved" ? (
-              <ReviewForm action={approve} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl bg-accent text-lg font-bold text-on-accent hover:bg-accent-strong">{r.approve}</button></ReviewForm>
+              blocked ? (
+                <div className="grid gap-2">
+                  <p className="rounded-2xl bg-ember-bg p-3 text-sm font-medium text-ember">{r.blocked}</p>
+                  <OverrideApproveForm itemId={item.id} />
+                </div>
+              ) : (
+                <ReviewForm action={approve} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl bg-accent text-lg font-bold text-on-accent hover:bg-accent-strong">{r.approve}</button></ReviewForm>
+              )
             ) : <p className="rounded-2xl bg-surface-2 p-3 text-center text-sm">{r.approvedNote}</p>}
-            <ReviewForm action={approveAll} className=""><button type="submit" className="min-h-12 w-full cursor-pointer rounded-2xl border-2 border-brand text-lg font-bold text-brand hover:bg-surface-2">{r.approveAll}</button></ReviewForm>
+            <ApprovePackageForm packageId={item.packageId} />
           </div>
           {item.kind !== "lesson" ? <EditQuestionForm item={item} /> : null}
           <RejectForm action={reject} />

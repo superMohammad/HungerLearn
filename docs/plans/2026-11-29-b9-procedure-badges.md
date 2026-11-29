@@ -1,7 +1,7 @@
 # B9 — Procedure badges
 
 **Risk tier:** Enhanced
-**Approval status:** Pending Yasser’s review.
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "please finish it by yourself then merge i approve you"; the agent wrote this line on his instruction; his approving GitHub review on #59 is the proof pr-policy checks)
 
 ## What changes
 

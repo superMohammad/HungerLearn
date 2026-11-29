@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { uploadNewDocument } from "@/app/actions";
 import { ensureAdmin } from "@/components/guard";
 import { Card, NumText, PageHeader, Pill, Skeleton } from "@/components/ui";
+import { NewDocumentForm } from "@/components/upload-forms";
 import { sql } from "@/lib/db";
 import { getDict } from "@/lib/i18n-server";
-import { LANGUAGES, ROLES, type Role } from "@/lib/types";
+import type { Role } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 
 type DocRow = { document_id: string; title: string; role: Role; language: string; current_version_id: string | null; clauses: number; published: number; pending: number; running: number };
@@ -48,8 +48,6 @@ async function DocumentList() {
   );
 }
 
-const field = "mt-1 w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2";
-
 export default async function AdminHome() {
   const t = await getDict();
   const d = t.admin.docs;
@@ -64,45 +62,7 @@ export default async function AdminHome() {
         </Suspense>
         <Card className="h-fit">
           <h2 className="text-lg font-bold">{d.uploadTitle}</h2>
-          <form action={uploadNewDocument} className="mt-4 grid gap-4">
-            <label className="block text-sm font-medium">
-              {d.docTitle}
-              <input name="title" required minLength={3} dir="auto" className={field} placeholder={d.docTitlePlaceholder} />
-            </label>
-            <label className="block text-sm font-medium">
-              {d.docId}
-              <input name="documentId" required pattern="[a-z0-9][a-z0-9\-]{2,60}" dir="ltr" className={`${field} num`} placeholder="courier-pickup-wait" />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-sm font-medium">
-                {d.role}
-                <select name="role" className={field} defaultValue="courier">
-                  {ROLES.map((r) => <option key={r} value={r}>{t.labels.role[r]}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm font-medium">
-                {d.language}
-                <select name="language" className={field} defaultValue="ar">
-                  {LANGUAGES.map((lang) => <option key={lang} value={lang}>{t.labels.language[lang]}</option>)}
-                </select>
-              </label>
-            </div>
-            <label className="block text-sm font-medium">
-              {d.partnerType}
-              <select name="partnerType" className={field} defaultValue="restaurant">
-                <option value="restaurant">{t.labels.partnerType.restaurant}</option>
-                <option value="cafe">{t.labels.partnerType.cafe}</option>
-              </select>
-            </label>
-            <label className="block text-sm font-medium">
-              {d.file}
-              <input name="file" type="file" required accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" className={`${field} file:me-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-1`} />
-              <span className="mt-1 block text-xs text-ink-soft">{d.fileHint}</span>
-            </label>
-            <button type="submit" className="min-h-12 cursor-pointer rounded-2xl bg-accent font-bold text-on-accent hover:bg-accent-strong">
-              {d.submit}
-            </button>
-          </form>
+          <NewDocumentForm />
         </Card>
       </div>
     </>

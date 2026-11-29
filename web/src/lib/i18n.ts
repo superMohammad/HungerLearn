@@ -28,3 +28,13 @@ export function otherLanguage(lang: Language): Language {
 export function branchName(dict: Dict, branch: string): string {
   return branch in dict.labels.branch ? dict.labels.branch[branch as keyof Dict["labels"]["branch"]] : branch;
 }
+
+/**
+ * Display name for an audit actor: the system actors are translated, an admin (`admin:<email>`) is shown by
+ * their email, and any other actor (e.g. legacy demo data such as `trainer:demo`) is shown as stored. Pure.
+ */
+export function actorLabel(actor: string, labels: Dict["admin"]["review"]["actor"]): string {
+  if (actor === "ai:generator" || actor === "ai:pipeline") return labels[actor];
+  if (actor.startsWith("admin:")) return actor.slice("admin:".length);
+  return actor;
+}

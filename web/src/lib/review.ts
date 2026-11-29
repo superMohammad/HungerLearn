@@ -5,7 +5,7 @@ import { verifyEditedQuestion } from "@/lib/generation";
 import { generatePackageFor } from "@/lib/pipeline";
 import { blockedFromPublishing, canPublishWithFlags } from "@/lib/publication-rules";
 import { getDocument, getItem, getPackage, listPackageItems } from "@/lib/repo";
-import type { ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
+import type { ItemEventAction, ItemStatus, QuestionPayload, TrainingItem } from "@/lib/types";
 import type { ReviewErrorKey } from "@/lib/user-messages";
 
 const REVIEWABLE: ItemStatus[] = ["draft", "verified", "approved"];
@@ -13,7 +13,7 @@ const REVIEWABLE: ItemStatus[] = ["draft", "verified", "approved"];
 /** Expected review failures return a dictionary key; only unexpected errors (DB, unknown ids) throw. */
 export type ReviewOutcome = { ok: true } | { ok: false; key: ReviewErrorKey };
 
-async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: string, note: string): Promise<void> {
+async function transition(item: TrainingItem, to: ItemStatus, actor: string, action: ItemEventAction, note: string): Promise<void> {
   await sql()`UPDATE training_items SET status = ${to}, updated_at = now() WHERE id = ${item.id}`;
   await sql()`
     INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)

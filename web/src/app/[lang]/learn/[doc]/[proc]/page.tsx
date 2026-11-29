@@ -2,11 +2,13 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ensureLearner } from "@/components/guard";
+import { KnowledgeSection } from "@/components/knowledge-section";
 import { Screen } from "@/components/screen";
 import { PageHeader, Skeleton } from "@/components/ui";
 import { nextScreen } from "@/lib/learning";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
+import { learnerKnowledge } from "@/lib/knowledge";
 import { getDocument, getLearner } from "@/lib/repo";
 
 async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[lang]/learn/[doc]/[proc]">["params"]; searchParams: PageProps<"/[lang]/learn/[doc]/[proc]">["searchParams"] }) {
@@ -15,7 +17,10 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
   const learnerId = await ensureLearner();
   const [learner, doc, t, lang] = await Promise.all([getLearner(learnerId), getDocument(documentId), getDict(), getLang()]);
   if (doc.role !== learner.role) throw new Error(`Procedure ${documentId}/${proc} is for role ${doc.role}, not ${learner.role}`);
-  const screen = await nextScreen(learner, doc, proc, query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.start === "1" ? "questions" : "auto");
+  const [screen, knowledge] = await Promise.all([
+    nextScreen(learner, doc, proc, query.changes === "1" ? "changes" : query.lesson === "1" ? "lesson" : query.start === "1" ? "questions" : "auto"),
+    learnerKnowledge(learner, documentId, proc),
+  ]);
   const key = screen.kind === "screen" ? (screen.spec.kind === "question" ? screen.spec.itemId : screen.spec.kind) : screen.kind;
   return (
     <>
@@ -37,6 +42,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
         </div>
       ) : null}
       {screen.kind === "empty" ? <p className="rounded-3xl border border-dashed border-line p-8 text-center text-ink-soft">{t.learn.empty}</p> : null}
+      {screen.kind !== "empty" ? <KnowledgeSection knowledge={knowledge} documentId={documentId} procedureKey={proc} t={t} /> : null}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
@@ -32,6 +33,21 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(demoPassword());
   await page.locator('button[type="submit"]').first().click();
+}
+
+/**
+ * Signs up a fresh learner of this role. The join rate limit (5 tries a minute per account) lives in the
+ * server's memory, so a seeded account would carry tries over from an earlier run within the same minute.
+ */
+async function signUpFresh(page: Page, role: "courier" | "employee", label: string): Promise<void> {
+  await page.goto("/signup");
+  await page.locator(`label:has(input[name="role"][value="${role}"])`).click();
+  await page.locator('input[name="nameEn"]').fill(`Verify ${role}`);
+  await page.locator('select[name="branch"]').selectOption({ index: 1 });
+  await page.locator('input[name="email"]').fill(`verify-${label}-${Date.now()}@verify.hungerlearn.test`);
+  await page.locator('input[name="password"]').fill("a-long-enough-password");
+  await page.locator('form button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/learn$/);
 }
 
 /**
@@ -433,5 +449,223 @@ test.describe("F05 learner flow: role and device layouts", () => {
         if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F05-${c.role}-${c.layout}-${lang}.png`), fullPage: true });
       });
     }
+  }
+});
+
+test.describe("F09 live training session: open, join with the code, live board, close", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`an admin opens a session, a courier joins with the code, another role is refused and rate-limited, a learner can't open the board, closing ends it (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F09 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      const courierDoc = fixtures.byRole.courier.documentId;
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      await page.goto("/admin/sessions");
+      await page.locator('input[name="title"]').fill(`F09 ${lang}`);
+      await page.locator('select[name="documentId"]').selectOption(courierDoc);
+      await expect(page.locator('input[name="procedureKey"]').first()).toBeChecked();
+      await page.locator("form").filter({ has: page.locator('select[name="documentId"]') }).locator('button[type="submit"]').click();
+      await expect(page).toHaveURL(/\/admin\/sessions\/[0-9a-f-]{36}$/);
+      const sessionUrl = page.url();
+      const code = (await page.locator("p.num").first().innerText()).trim();
+      expect(code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
+      await expect(page.getByText(t.sessions.noMembers)).toBeVisible();
+
+      const learner = await page.context().browser()?.newContext({ baseURL: new URL(sessionUrl).origin, locale: "ar-SA" });
+      if (learner === undefined) throw new Error("no browser for the learner context");
+      const lp = await learner.newPage();
+      await useLanguage(lp, lang);
+      await signUpFresh(lp, "courier", `f09-courier-${lang}`);
+      await lp.locator('input[name="code"]').fill(code.toLowerCase());
+      await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
+      await expect(lp.getByText(`F09 ${lang}`)).toBeVisible();
+
+      const partner = await page.context().browser()?.newContext({ baseURL: new URL(sessionUrl).origin, locale: "ar-SA" });
+      if (partner === undefined) throw new Error("no browser for the partner context");
+      const pp = await partner.newPage();
+      await useLanguage(pp, lang);
+      await signUpFresh(pp, "employee", `f09-employee-${lang}`);
+      await pp.locator('input[name="code"]').fill(code);
+      await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      const partnerJoin = pp.locator("form").filter({ has: pp.locator('input[name="code"]') });
+      await expect(partnerJoin.getByRole("alert")).toHaveText(t.sessions.errors.role);
+      // Tries 2-5 with a wrong code are answered; the 6th inside a minute is refused by the rate limit.
+      for (let attempt = 2; attempt <= 6; attempt += 1) {
+        await pp.locator('input[name="code"]').fill(attempt === 6 ? code : "ZZZZZZ");
+        // Wait for the server action's answer: the alert text repeats, so it alone cannot tell tries apart.
+        await Promise.all([
+          pp.waitForResponse((r) => r.request().method() === "POST"),
+          partnerJoin.locator('button[type="submit"]').click(),
+        ]);
+        await expect(partnerJoin.getByRole("alert"), `join try ${attempt}`).toHaveText(attempt === 6 ? t.sessions.errors.tooMany : t.sessions.errors.code);
+      }
+
+      // The board is admin-only: a signed-in learner who opens its URL is sent away and never sees it.
+      for (const adminPath of [new URL(sessionUrl).pathname, "/admin/sessions"]) {
+        // The guard runs inside the page's Suspense boundary, so the redirect arrives in the stream and replaces
+        // the navigation; wait for the commit only, then for where the learner lands.
+        await lp.goto(adminPath, { waitUntil: "commit" });
+        await expect(lp).toHaveURL(/\/learn$/);
+        await expect(lp.getByText(code)).toHaveCount(0);
+      }
+
+      // The admin's board polls every 5 s; the courier appears without a manual reload.
+      await expect(page.locator("table tbody tr")).toHaveCount(1, { timeout: 15_000 });
+      await page.getByRole("button", { name: t.sessions.close }).click();
+      await expect(page.getByText(t.sessions.closedNote)).toBeVisible();
+      await page.goto("/admin/sessions/not-a-session-id");
+      await expect(page.getByText(t.errors.notFound)).toBeVisible();
+
+      await lp.goto("/learn");
+      await lp.locator('input[name="code"]').fill(code);
+      await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
+      await expect(lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.code);
+      await learner.close();
+      await partner.close();
+    });
+  }
+});
+
+test.describe("F10 share a lesson by link: create, open without an account, revoke", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`an admin shares a published lesson; a visitor without an account sees only that lesson; revoking ends it (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F10 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      // The courier lesson is the first fixture item (f05-fixtures creates the lesson before the questions).
+      const lessonId = fixtures.itemIds[0];
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      await page.goto("/admin/share");
+      const card = page.locator("li").filter({ has: page.locator(`input[name="itemId"][value="${lessonId}"]`) });
+      await card.locator('select[name="days"]').selectOption("1");
+      await card.locator('button[type="submit"]').click();
+      const urlBox = card.locator("input[data-share-url]");
+      await expect(urlBox).toBeVisible();
+      const shareUrl = await urlBox.inputValue();
+      expect(shareUrl).toMatch(/\/s\/[A-Za-z0-9_-]{43}$/);
+
+      const visitorContext = await page.context().browser()?.newContext({ baseURL: new URL(shareUrl).origin, locale: "ar-SA" });
+      if (visitorContext === undefined) throw new Error("no browser for the visitor context");
+      const visitor = await visitorContext.newPage();
+      await useLanguage(visitor, lang);
+      const response = await visitor.goto(shareUrl);
+      const headers = response?.headers() ?? {};
+      // proxy.ts asks for "private, no-store"; Next answers a dynamic page with "no-store" alone, which is stricter.
+      expect(headers["cache-control"]).toContain("no-store");
+      expect(headers["referrer-policy"]).toBe("no-referrer");
+      expect(headers["x-robots-tag"]).toContain("noindex");
+      await expect(visitor.getByRole("heading", { level: 1 })).toHaveText("التعامل مع تأخر الطلب");
+      await expect(visitor.getByText(t.share.page.fromProcedure)).toBeVisible();
+      await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+      // Nothing leads into the app: no link at all, and no learner data.
+      await expect(visitor.locator("a")).toHaveCount(0);
+      await expect(visitor.locator("video")).toHaveAttribute("src", /\/api\/share\/[A-Za-z0-9_-]{43}\/video$/);
+      // The live video route: a small stand-in file at the fixture's video path (no MP4 is rendered off the GPU
+      // machine), fetched by range like a player does, carries the share headers.
+      const videoPath = new URL(shareUrl).pathname.replace("/s/", "/api/share/") + "/video";
+      const standIn = path.join(process.env.MEDIA_OUT_DIR ?? "", `${fixtures.byRole.courier.documentId}.mp4`);
+      // The media folder exists only once a render ran; on a fresh CI runner it has to be created first.
+      await mkdir(path.dirname(standIn), { recursive: true });
+      await writeFile(standIn, Buffer.from("e2e stand-in video"));
+      try {
+        const live = await visitor.request.get(videoPath, { headers: { range: "bytes=0-1" } });
+        expect(live.status()).toBe(206);
+        expect(live.headers()["cache-control"]).toBe("private, no-store");
+        expect(live.headers()["referrer-policy"]).toBe("no-referrer");
+        expect(live.headers()["x-robots-tag"]).toContain("noindex");
+      } finally {
+        await rm(standIn, { force: true });
+      }
+      await visitor.screenshot({ path: test.info().outputPath(`shared-lesson-${lang}.png`), fullPage: true });
+
+      await page.reload();
+      // The card also lists links from earlier runs (revoked); this run's link is the only active one.
+      const active = card.locator("ul li").filter({ hasText: t.share.state.active });
+      await expect(active).toHaveCount(1);
+      await expect(active.getByText(t.share.views(1))).toBeVisible();
+      await active.getByRole("button", { name: t.share.revoke }).click();
+      await expect(card.locator("ul li").filter({ hasText: t.share.state.active })).toHaveCount(0);
+
+      await visitor.goto(shareUrl);
+      await expect(visitor.getByText(t.errors.notFound)).toBeVisible();
+      await expect(visitor.getByRole("heading", { level: 1 })).toHaveCount(0);
+      const video = await visitor.request.get(videoPath);
+      expect(video.status()).toBe(404);
+      const garbage = await visitor.request.get("/api/share/not-a-token/video");
+      expect(garbage.status()).toBe(404);
+      await visitorContext.close();
+    });
+  }
+});
+
+test.describe("F11 team knowledge base: ask, review, answer, promote", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`a courier asks a question; it shows only after review; the trainer's answer reaches the team and can be promoted (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F11 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      const k = t.knowledge;
+      const { documentId, procedureKey } = fixtures.byRole.courier;
+      // Markup in a post must show as text, never as HTML.
+      const question = `<b>F11 ${lang}</b> what if the restaurant is closed? ${Date.now()}`;
+      const answer = `Call support and wait for their decision (${lang}).`;
+
+      await useLanguage(page, lang);
+      await signUpFresh(page, "courier", `f11-${lang}`);
+      await page.goto(`/learn/${documentId}/${procedureKey}`);
+      const section = page.locator("section[aria-labelledby='team-knowledge']");
+      await section.locator('textarea[name="body"]').fill(question);
+      await section.locator('button[type="submit"]').click();
+      await expect(section.getByText(k.sent)).toBeVisible();
+      await expect(section.getByText(question)).toBeVisible();
+      await expect(section.getByText(k.pendingTitle)).toBeVisible();
+      const learnerUrl = page.url();
+
+      // The admin reviews it in a separate browser context.
+      const adminContext = await page.context().browser()?.newContext({ baseURL: new URL(learnerUrl).origin, locale: "ar-SA" });
+      if (adminContext === undefined) throw new Error("no browser for the admin context");
+      const admin = await adminContext.newPage();
+      await useLanguage(admin, lang);
+      await signIn(admin, ADMIN_EMAIL);
+      await expect(admin).toHaveURL(/\/admin$/);
+      await admin.goto("/admin/knowledge");
+      const card = admin.locator("li").filter({ hasText: question });
+      await card.getByRole("button", { name: k.admin.approve }).click();
+      await expect(card.getByRole("button", { name: k.admin.approve })).toHaveCount(0);
+      await card.locator('textarea[name="body"]').fill(answer);
+      await card.getByRole("button", { name: k.admin.sendAnswer }).click();
+      await expect(card.getByText(answer)).toBeVisible();
+      await card.getByRole("button", { name: k.admin.promote }).click();
+      await expect(card.getByText(k.admin.promoted)).toBeVisible();
+      // The document page's "feedback for the next version" needs docproc's tables, which the disposable e2e
+      // database lacks; db/tests/knowledge.test.ts covers promotedFeedback, and the PR shows it on the dev database.
+      await adminContext.close();
+
+      await page.reload();
+      await expect(section.getByText(question)).toBeVisible();
+      await expect(section.getByText(answer)).toBeVisible();
+      await expect(section.locator("b")).toHaveCount(0);
+      // Learners never see who wrote a post (the admin page does).
+      await expect(section.getByText("Verify courier")).toHaveCount(0);
+      await expect(section.getByText(k.pendingTitle)).toHaveCount(0);
+      await section.screenshot({ path: test.info().outputPath(`learner-knowledge-${lang}.png`) });
+    });
   }
 });

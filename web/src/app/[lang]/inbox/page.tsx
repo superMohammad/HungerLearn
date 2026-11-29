@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { markAllReadAction } from "@/app/inbox-actions";
+import { TitleTranslation } from "@/components/title-translation";
 import { PageHeader, Pill, Skeleton } from "@/components/ui";
 import type { Dict } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
@@ -20,7 +21,7 @@ async function InboxList() {
   const session = await getSession();
   if (session === null) redirect("/signin");
   const [messages, t, lang] = await Promise.all([listInbox(session.accountId), getDict(), getLang()]);
-  const when = new Intl.DateTimeFormat(lang === "ar" ? "ar-SA" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const when = new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
   const home = session.kind === "admin" ? { href: "/admin", label: t.admin.nav.documents } : { href: "/learn", label: t.learn.backToProcedures };
   return (
     <>
@@ -41,6 +42,9 @@ async function InboxList() {
               <time className="num" dateTime={m.createdAt.toISOString()}>{when.format(m.createdAt)}</time>
             </div>
             <p className="mt-2" dir="auto">{messageText(m, t)}</p>
+            {m.documentLanguage !== null ? (
+              <TitleTranslation translation={m.procedureTitleTranslation} documentLanguage={m.documentLanguage} uiLanguage={lang} className="mt-1 block text-sm text-ink-soft" />
+            ) : null}
             <Link href={inboxLink(m.payload)} className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">{t.inbox.open}</Link>
           </li>
         ))}

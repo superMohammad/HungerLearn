@@ -8,7 +8,10 @@ const SRC = path.resolve(import.meta.dirname, "..");
 
 /** Server actions anyone may call: they create or end the session themselves. */
 const PUBLIC_ACTIONS: ReadonlySet<string> = new Set(["signInAction", "signUpAction", "signOut"]);
-const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Learner|Account)\(\);/;
+const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Learner)\(\);/;
+/** Actions any signed-in account may call (its own inbox); every other action needs the admin or learner guard. */
+const ACCOUNT_ACTIONS: ReadonlySet<string> = new Set(["markAllReadAction"]);
+const ACCOUNT_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+requireAccount\(\);/;
 
 type ExportedAction = { file: string; name: string; firstStatement: string };
 
@@ -42,12 +45,14 @@ function serverActionsIn(file: string): ExportedAction[] {
 test("every server action re-checks the session as its first statement", () => {
   const actions = sourceFiles(SRC).flatMap(serverActionsIn);
   assert.ok(actions.length > 0, "no server actions found; the scanner is broken");
-  const unguarded = actions.filter((a) => !PUBLIC_ACTIONS.has(a.name) && !SESSION_GUARD.test(a.firstStatement));
+  const guarded = (a: { name: string; firstStatement: string }): boolean =>
+    SESSION_GUARD.test(a.firstStatement) || (ACCOUNT_ACTIONS.has(a.name) && ACCOUNT_GUARD.test(a.firstStatement));
+  const unguarded = actions.filter((a) => !PUBLIC_ACTIONS.has(a.name) && !guarded(a));
   assert.deepEqual(
     unguarded.map((a) => `${a.file}: ${a.name}`),
     [],
-    "Start each server action with `await requireAdmin()`, `await requireLearner()` or `await requireAccount()` (src/lib/session.ts). " +
-      "Only sign-in, sign-up and sign-out may skip it (PUBLIC_ACTIONS).",
+    "Start each server action with `await requireAdmin()` or `await requireLearner()` (src/lib/session.ts); " +
+      "`await requireAccount()` only for the actions listed in ACCOUNT_ACTIONS. Only sign-in, sign-up and sign-out may skip it (PUBLIC_ACTIONS).",
   );
 });
 
@@ -59,9 +64,9 @@ test("server actions are exported only as `export async function` (the form the 
   assert.deepEqual(hidden.map((f) => path.relative(SRC, f)), [], "Write server actions as `export async function name(...)`.");
 });
 
-test("the public action allowlist only names actions that exist", () => {
+test("the public and any-account action allowlists only name actions that exist", () => {
   const names = new Set(sourceFiles(SRC).flatMap(serverActionsIn).map((a) => a.name));
-  assert.deepEqual([...PUBLIC_ACTIONS].filter((n) => !names.has(n)), []);
+  assert.deepEqual([...PUBLIC_ACTIONS, ...ACCOUNT_ACTIONS].filter((n) => !names.has(n)), []);
 });
 
 test("password hashes verify the right password only", async () => {

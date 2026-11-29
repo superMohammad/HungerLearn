@@ -480,7 +480,6 @@ test.describe("F05 badges: one per mastered procedure, rechecked after an update
       await expect(message).toHaveCount(1);
       const inboxShots = process.env.VERIFY_DIR;
       if (inboxShots !== undefined) await page.screenshot({ path: path.join(inboxShots, `F12-inbox-${c.lang}.png`), fullPage: true });
-      // A click before the page has hydrated can be lost in dev mode; click again until the count is gone.
       await page.getByRole("button", { name: t.inbox.markAllRead }).click();
       // Next keeps the previous page (and its header) hidden in the DOM for back/forward: count the visible bell only.
       await expect(page.getByTestId("inbox-unread").filter({ visible: true })).toHaveCount(0);

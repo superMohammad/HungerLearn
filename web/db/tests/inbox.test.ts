@@ -69,6 +69,9 @@ test("a notice written before migration 011 is backfilled to the learner's accou
   // The row as stage 6 wrote it before the inbox: learner, document, version and text only.
   await t`ALTER TABLE notifications ALTER COLUMN kind DROP NOT NULL`;
   await t`INSERT INTO notifications (learner_id, document_id, version_id, message) VALUES ('inbox-old', ${DOC}, 'v2', 'old text')`;
+  // A learner without an account: the row keeps a null recipient, so no inbox shows it.
+  await t`INSERT INTO learners (learner_id, name, role, branch, language, device) VALUES ('inbox-noaccount', 'n', 'courier', 'riyadh', 'ar', 'phone')`;
+  await t`INSERT INTO notifications (learner_id, document_id, version_id, message) VALUES ('inbox-noaccount', ${DOC}, 'v2', 'old text')`;
   runMigrate();
   runMigrate();
   const messages = await listInbox(accountId);
@@ -76,6 +79,9 @@ test("a notice written before migration 011 is backfilled to the learner's accou
   assert.deepEqual(messages[0].payload, { kind: "procedure_updated", documentId: DOC, procedureKey: null, versionId: "v2" });
   assert.equal(messages[0].documentTitle, "انتظار الاستلام");
   assert.equal(messages[0].read, false);
+  const [orphan] = await t<{ recipient_account_id: string | null; kind: string }[]>`
+    SELECT recipient_account_id, kind FROM notifications WHERE learner_id = 'inbox-noaccount'`;
+  assert.deepEqual({ ...orphan }, { recipient_account_id: null, kind: "procedure_updated" });
 });
 
 test("a v2 update reaches the learner's inbox once, with the procedure; only the owner reads and clears it", async () => {

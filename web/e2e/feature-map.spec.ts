@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { B7Fixtures, COURIER, COURIER_SKIPPED, CW01, CW02_V1, CW02_V2, CW04, CW04_V3, ED01, ED02_V1, ED02_V2, ED04, EMPLOYEE, type Seeded } from "./b7-fixtures";
@@ -577,6 +577,8 @@ test.describe("F10 share a lesson by link: create, open without an account, revo
       // machine), fetched by range like a player does, carries the share headers.
       const videoPath = new URL(shareUrl).pathname.replace("/s/", "/api/share/") + "/video";
       const standIn = path.join(process.env.MEDIA_OUT_DIR ?? "", `${fixtures.byRole.courier.documentId}.mp4`);
+      // The media folder exists only once a render ran; on a fresh CI runner it has to be created first.
+      await mkdir(path.dirname(standIn), { recursive: true });
       await writeFile(standIn, Buffer.from("e2e stand-in video"));
       try {
         const live = await visitor.request.get(videoPath, { headers: { range: "bytes=0-1" } });

@@ -14,7 +14,7 @@ import { getItem, getLessonVideo, getPackage, listDocuments, listItemEvents, lis
 import { filterReviewQueue, isReviewFilter, type ReviewFilter } from "@/lib/review-queue";
 import { actorLabel, type Dict } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
-import type { Clause, HlDocument, LessonItem, QuestionItem, Shot, TrainingItem } from "@/lib/types";
+import type { Clause, HlDocument, LessonItem, LessonVideo, QuestionItem, Shot, TrainingItem } from "@/lib/types";
 import { uploadNumber } from "@/lib/uploads";
 import { flagLabel, isKnownFlag } from "@/lib/user-messages";
 
@@ -156,9 +156,8 @@ function ShotList({ shots, generatedShots, t }: { shots: Shot[]; generatedShots:
   );
 }
 
-async function LessonBody({ item, t }: { item: LessonItem; t: Dict }) {
+function LessonBody({ item, video, t }: { item: LessonItem; video: LessonVideo | null; t: Dict }) {
   const r = t.admin.review;
-  const video = await getLessonVideo(item.id);
   const busy = video !== null && (video.status === "queued" || video.status === "rendering");
   // Renders run in an in-process queue; one idle for an hour was lost (e.g. a server restart).
   const stale = busy && video !== null && video.secondsSinceUpdate > 60 * 60;
@@ -255,7 +254,7 @@ async function Panel({ itemId, t }: { itemId: string; t: Dict }) {
       <div className="mt-5 grid gap-6 xl:grid-cols-2">
         <section>
           <h3 className="mb-2 text-sm font-semibold text-ink-soft">{r.generated}</h3>
-          {item.kind === "lesson" ? <LessonBody item={item} t={t} /> : <QuestionBody item={item} t={t} />}
+          {item.kind === "lesson" ? <LessonBody item={item} video={video} t={t} /> : <QuestionBody item={item} t={t} />}
           <p className="mt-3 text-xs text-ink-soft">{r.citedQuote}<q className="source-quote" dir="auto">{item.quote}</q></p>
         </section>
         <section>

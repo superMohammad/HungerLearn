@@ -83,8 +83,28 @@ def render(spec: RenderSpec, out_dir: Path, tts: Tts | None, visuals: Visuals | 
     return RenderResult(video=str(video.resolve()), duration_s=round(total, 2), generated_shots=sorted(generated))
 
 
+class ExtrasFormatter(logging.Formatter):
+    """Appends a record's structured `extra=` fields as JSON, so retry warnings carry call, url, attempt, error."""
+
+    _STANDARD = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+
+    def format(self, record: logging.LogRecord) -> str:
+        extras = {k: v for k, v in record.__dict__.items() if k not in self._STANDARD}
+        line = super().format(record)
+        return f"{line} {json.dumps(extras, ensure_ascii=False, default=str)}" if extras else line
+
+
+def configure_logging() -> None:
+    """INFO for hlmedia; httpx stays at WARNING, since its INFO lines print full URLs, signed-link tokens included."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(ExtrasFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    configure_logging()
     parser = argparse.ArgumentParser(prog="hlmedia")
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("render", help="render a lesson video from library clips (or generated shots for missing ones)")

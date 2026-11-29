@@ -26,6 +26,14 @@ export function createLimiter(limit: number): Limiter {
   };
 }
 
+/**
+ * One independent limiter per lane, each `limit` wide: a lane that is full never delays another lane
+ * (ai.ts: a long regeneration in "background" never queues an "interactive" readiness question).
+ */
+export function createLanes<L extends string>(lanes: readonly L[], limit: number): Record<L, Limiter> {
+  return Object.fromEntries(lanes.map((lane) => [lane, createLimiter(limit)])) as Record<L, Limiter>;
+}
+
 /** Parses a concurrency setting such as LLM_CONCURRENCY; `name` is the variable, for the error. */
 export function parseConcurrency(raw: string, name: string): number {
   const value = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;

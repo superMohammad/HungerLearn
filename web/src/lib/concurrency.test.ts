@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createLimiter, parseConcurrency, settleAll } from "./concurrency";
+import { createLanes, createLimiter, parseConcurrency, settleAll } from "./concurrency";
 
 const tick = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -74,4 +74,18 @@ test("settleAll lets the other tasks finish, then reports every failure by label
 
 test("settleAll needs one label per task", async () => {
   await assert.rejects(settleAll([Promise.resolve(1)], [], "judges"), /1 tasks but 0 labels/);
+});
+
+test("createLanes: an interactive task starts at once while the background lane is full", async () => {
+  const lanes = createLanes(["interactive", "background"], 1);
+  let release = (): void => {};
+  const blocker = lanes.background(() => new Promise<void>((resolve) => { release = resolve; }));
+  let queuedBackgroundRan = false;
+  const queued = lanes.background(async () => { queuedBackgroundRan = true; });
+  const interactive = await Promise.race([lanes.interactive(async () => "answered"), tick(50).then(() => "blocked")]);
+  assert.equal(interactive, "answered");
+  assert.equal(queuedBackgroundRan, false, "the background lane still holds its own queue");
+  release();
+  await Promise.all([blocker, queued]);
+  assert.equal(queuedBackgroundRan, true);
 });

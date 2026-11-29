@@ -33,7 +33,7 @@ Process:
 - Save this plan as `docs/plans/2026-11-28-api-provider-switch.md` with an `**Approved:**` line from an approver other than the author.
 - Run `/security-review`.
 - Measure the eval delta on `dev/` data.
-- Ship as stacked PRs, one per step below.
+- Ship as stacked PRs, one per step below. Deviation: the steps landed on one branch, opened as one PR; the approver accepts or asks for the split on review.
 - Never auto-merge.
 
 ## Design: one pattern everywhere
@@ -79,9 +79,9 @@ There is one provider switch per AI step:
 
 ### 2. web: parallel LLM calls, drop the dead env var
 
-- `web/src/lib/concurrency.ts`: new `mapLimit<T, R>(items, limit, fn): Promise<R[]>`. It keeps order, keeps at most `limit` calls in flight, and rejects on the first error. No new dependency.
-- `generation.ts:verifyPackage`: run the lesson judge and question judges through `mapLimit(…, env.llmConcurrency, …)`.
-- `pipeline.ts`: generate the procedures' packages through `mapLimit` as well. Check the DB writes for ordering assumptions first.
+- `web/src/lib/concurrency.ts`: `createLimiter(limit)` (a FIFO semaphore) and `settleAll(tasks, labels, what)`, which waits for every task and reports every failure by label, so no task keeps writing after the caller failed. `ai.ts` holds one limiter per lane (interactive, background), each `LLM_CONCURRENCY` wide. No new dependency.
+- `generation.ts:verifyPackage`: run the lesson judge and question judges at once through `settleAll`; the lane limiter caps the calls.
+- `pipeline.ts`: generate the procedures' packages through `settleAll` as well. Check the DB writes for ordering assumptions first.
 - `env.ts`:
   - Add `llmConcurrency`, a required positive integer.
   - Remove `ollamaUrl` (unused).
@@ -157,7 +157,7 @@ There is one provider switch per AI step:
 
 Every switch's local value restores today's behaviour without a revert. Each stacked PR can also be reverted on its own:
 - docproc's new enum values are additive;
-- web: `LLM_CONCURRENCY=1` equals the current sequential behaviour;
+- web: `LLM_CONCURRENCY=1` allows one call per lane (two in all when an interactive call meets a background one). Calls of different procedures interleave, but results do not depend on order (temperature 0, one call each);
 - media: `HLMEDIA_TTS=none` and `HLMEDIA_VISUALS=off` (NAMAA's removal is reverted with its commit).
 
 ## Open questions

@@ -2,7 +2,7 @@ import "server-only";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, generateText, Output } from "ai";
 import type { z } from "zod";
-import { createLimiter, type Limiter } from "@/lib/concurrency";
+import { createLanes, type Limiter } from "@/lib/concurrency";
 import { sql } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import type { LlmRole } from "@/lib/llm-endpoints";
@@ -55,7 +55,7 @@ const globalForAi = globalThis as unknown as { hlLlmLanes: Lanes | undefined };
  */
 function llmSlot(limit: number, lane: AiLane): Limiter {
   if (globalForAi.hlLlmLanes?.limit !== limit) {
-    globalForAi.hlLlmLanes = { limit, lanes: { interactive: createLimiter(limit), background: createLimiter(limit) } };
+    globalForAi.hlLlmLanes = { limit, lanes: createLanes<AiLane>(["interactive", "background"], limit) };
   }
   return globalForAi.hlLlmLanes.lanes[lane];
 }

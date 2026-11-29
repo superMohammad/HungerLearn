@@ -3,7 +3,6 @@ import { parseConcurrency } from "@/lib/concurrency";
 import { resolveJudgeEndpoint, type LlmEndpoint } from "@/lib/llm-endpoints";
 import { parseLlmPrices, requireModelPrice, type LlmPrices } from "@/lib/prices";
 
-/** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
 const MEDIA_VISUALS = ["off", "image", "video"] as const;
 export type MediaVisuals = (typeof MEDIA_VISUALS)[number];
 
@@ -13,6 +12,7 @@ function mediaVisuals(raw: string): MediaVisuals {
   return value;
 }
 
+/** Typed server configuration. Every value is required; a missing one fails loudly at first use. */
 export type ServerEnv = {
   databaseUrl: string;
   readonlyDatabaseUrl: string;
@@ -23,7 +23,7 @@ export type ServerEnv = {
   llmReasoningEffort: string;
   /** LLM_PRICES_USD_PER_MTOK: USD per million input/output tokens per model; must include llmModel and the judge model when it differs. */
   llmPrices: LlmPrices;
-  /** LLM_CONCURRENCY: LLM requests in flight across the app; 1 for a local server, more for a hosted API. */
+  /** LLM_CONCURRENCY: LLM requests in flight per lane (interactive and background, so up to 2× in all); 1 for a local server, more for a hosted API. */
   llmConcurrency: number;
   /** The judge's endpoint (LLM_JUDGE_*); equals the generator's when LLM_JUDGE_MODEL is unset. */
   judgeEndpoint: LlmEndpoint;

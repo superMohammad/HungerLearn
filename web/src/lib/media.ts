@@ -7,10 +7,10 @@ import { z } from "zod";
 import { sql } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import { loadClipLibrary } from "@/lib/generation";
+import { renderTimeoutMs } from "@/lib/render-timeout";
 import type { HlDocument, LessonPayload } from "@/lib/types";
 
 const run = promisify(execFile);
-const RENDER_TIMEOUT_MS = 20 * 60 * 1000;
 
 /** Input contract of `hlmedia render` (see media/src/hlmedia/spec.py). */
 type RenderSpec = {
@@ -91,7 +91,7 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
     const cacheDir = path.join(env.mediaOutDir, "generated");
     await run(env.mediaBin, ["render", "--spec", specPath, "--out-dir", workDir, "--cache-dir", cacheDir, "--result", resultPath], {
       cwd: env.mediaDir,
-      timeout: RENDER_TIMEOUT_MS,
+      timeout: renderTimeoutMs(env.mediaVisuals, spec.shots.length),
       maxBuffer: 16 * 1024 * 1024,
     });
     const result = RenderResultSchema.parse(JSON.parse(await readFile(resultPath, "utf8")));

@@ -6,11 +6,15 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { sql } from "@/lib/db";
-import { copyLessonVideo } from "@/lib/media";
+import { copyLessonVideo, queueLessonVideo } from "@/lib/media";
 import { getLessonVideo } from "@/lib/repo";
+import type { HlDocument, LessonPayload, LessonVideo, Shot } from "@/lib/types";
 import { appEnv, runScript, testAdminUrl, withDatabase } from "./helpers";
 
 const adminUrl = testAdminUrl();
@@ -19,6 +23,18 @@ const testUrl = withDatabase(adminUrl, dbName);
 const admin = postgres(adminUrl, { max: 1, onnotice: () => undefined });
 let db: postgres.Sql | undefined;
 let appEnvSet = false;
+let fakeMediaDir: string | undefined;
+
+/**
+ * A stand-in for `hlmedia render`: MEDIA_BIN is node and MEDIA_DIR holds this file as "render", so web's real
+ * renderNow runs it. It marks every second shot as generated, as hlmedia does for clips not filmed yet.
+ */
+const FAKE_RENDER = `const fs = require("node:fs");
+const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
+const spec = JSON.parse(fs.readFileSync(arg("--spec"), "utf8"));
+const generated = spec.shots.flatMap((_, i) => (i % 2 === 1 ? [i] : []));
+fs.writeFileSync(arg("--result"), JSON.stringify({ video: arg("--out-dir") + "/lesson.mp4", duration_s: 6, generated_shots: generated }));
+`;
 
 function testDb(): postgres.Sql {
   if (db === undefined) throw new Error("test database not created (see the before hook)");
@@ -52,12 +68,24 @@ async function lessonItem(procedureKey: string): Promise<string> {
 before(async () => {
   await admin.unsafe(`CREATE DATABASE ${dbName}`);
   db = postgres(testUrl, { max: 2, onnotice: () => undefined });
-  Object.assign(process.env, appEnv(testUrl, "postgresql://unused@127.0.0.1:1/unused", 1));
+  fakeMediaDir = await mkdtemp(path.join(tmpdir(), "hl-fake-media-"));
+  await mkdir(path.join(fakeMediaDir, "clips"));
+  await writeFile(path.join(fakeMediaDir, "clips", "library.json"), JSON.stringify({ clips: [] }));
+  await writeFile(path.join(fakeMediaDir, "render"), FAKE_RENDER);
+  Object.assign(process.env, appEnv(testUrl, "postgresql://unused@127.0.0.1:1/unused", 1), {
+    MEDIA_DIR: fakeMediaDir,
+    MEDIA_BIN: process.execPath,
+    MEDIA_OUT_DIR: path.join(fakeMediaDir, "out"),
+  });
   appEnvSet = true;
 });
 
 after(async () => {
-  const closing = await Promise.allSettled([appEnvSet ? sql().end() : Promise.resolve(), db?.end() ?? Promise.resolve()]);
+  const closing = await Promise.allSettled([
+    appEnvSet ? sql().end() : Promise.resolve(),
+    db?.end() ?? Promise.resolve(),
+    fakeMediaDir === undefined ? Promise.resolve() : rm(fakeMediaDir, { recursive: true, force: true }),
+  ]);
   try {
     await admin.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
   } finally {
@@ -81,16 +109,36 @@ test("migration 004 runs twice, and a video stored before it reads as having no 
   assert.deepEqual((await getLessonVideo(itemId))?.generatedShots, []);
 });
 
-test("the stored generated shots reach the review page and survive a v2 carry-over", async () => {
+const shot = (n: number): Shot => ({
+  seconds: 4, visual: `slide number ${n}`, on_screen_text: `نص ${n}`, narration: null, source: "C1", clip_id: null,
+  must_show: [], must_not_show: [], stable_id: "CW-02", quote: "بلّغ مسؤول التوزيع",
+});
+
+/** Polls until the in-process render queue has finished this item. */
+async function settledVideo(itemId: string): Promise<LessonVideo> {
+  for (let i = 0; i < 100; i += 1) {
+    const video = await getLessonVideo(itemId);
+    if (video !== null && (video.status === "ready" || video.status === "failed")) return video;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`lesson video ${itemId} did not finish rendering within 10 s`);
+}
+
+test("renderNow stores the generated shots hlmedia reports; the review page reads them and a v2 carry-over keeps them", async () => {
   const from = await lessonItem("generated");
   const to = await lessonItem("generated-v2");
-  // The same statement shape renderNow (src/lib/media.ts) uses for a finished render.
-  await testDb()`INSERT INTO lesson_videos (item_id, status) VALUES (${from}, 'rendering')`;
-  await sql()`UPDATE lesson_videos SET status = 'ready', video_path = '/videos/new.mp4', generated_shots = ${[0, 2]}::int[]
-              WHERE item_id = ${from}`;
-  assert.deepEqual((await getLessonVideo(from))?.generatedShots, [0, 2]);
+  const doc: HlDocument = { documentId: DOC, title: "انتظار الاستلام", role: "courier", partnerType: null, language: "ar", currentVersionId: VERSION };
+  const lesson: LessonPayload = {
+    title: "تأخر التجهيز",
+    key_points: [{ text: "بلّغ", stable_id: "CW-02", quote: "بلّغ مسؤول التوزيع" }],
+    video: { total_seconds: 12, structure: "steps", shots: [shot(0), shot(1), shot(2)] },
+  };
+  await queueLessonVideo(from, doc, lesson);
+  const rendered = await settledVideo(from);
+  assert.equal(rendered.status, "ready", rendered.error);
+  assert.deepEqual(rendered.generatedShots, [1]);
   await copyLessonVideo(from, to);
   const copied = await getLessonVideo(to);
   assert.deepEqual({ status: copied?.status, videoPath: copied?.videoPath, generatedShots: copied?.generatedShots },
-    { status: "ready", videoPath: "/videos/new.mp4", generatedShots: [0, 2] });
+    { status: "ready", videoPath: rendered.videoPath, generatedShots: [1] });
 });

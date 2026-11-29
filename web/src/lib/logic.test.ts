@@ -213,12 +213,25 @@ test("passMark: at least two thirds of the exam questions", () => {
 
 test("examRounds: rounds, score and the final pass from the attempt timeline", () => {
   const e = [{ id: "e1" }, { id: "e2" }, { id: "e3" }];
-  assert.deepEqual(examRounds(e, []), { rounds: 0, correct: 0, total: 3, passed: false, due: ["e1", "e2", "e3"], roundEndIndex: -1 });
+  assert.deepEqual(examRounds(e, []), { rounds: 0, correct: 0, total: 3, passed: false, due: ["e1", "e2", "e3"], missed: [], roundEndIndex: -1 });
   const failed = [{ itemId: "p", correct: true, at: 1 }, { itemId: "e1", correct: false, at: 2 }, { itemId: "e2", correct: false, at: 3 }, { itemId: "e3", correct: true, at: 4 }];
-  assert.deepEqual(examRounds(e, failed), { rounds: 1, correct: 1, total: 3, passed: false, due: ["e1", "e2"], roundEndIndex: 3 });
+  assert.deepEqual(examRounds(e, failed), { rounds: 1, correct: 1, total: 3, passed: false, due: ["e1", "e2"], missed: ["e1", "e2"], roundEndIndex: 3 });
+  // During the retake `due` shrinks, `missed` stays what the round ended with.
+  assert.deepEqual(examRounds(e, [...failed, { itemId: "e1", correct: true, at: 5 }]).missed, ["e1", "e2"]);
   // A passed round is final: a later wrong answer (not possible in the app) does not take the pass away.
   const passed = [{ itemId: "e1", correct: true, at: 1 }, { itemId: "e2", correct: true, at: 2 }, { itemId: "e3", correct: false, at: 3 }, { itemId: "e1", correct: false, at: 4 }];
-  assert.deepEqual(examRounds(e, passed), { rounds: 1, correct: 2, total: 3, passed: true, due: [], roundEndIndex: 2 });
+  assert.deepEqual(examRounds(e, passed), { rounds: 1, correct: 2, total: 3, passed: true, due: [], missed: [], roundEndIndex: 2 });
+});
+
+test("retake: the targeted practice stays on the rules missed when the round ended (no drift to a rule answered right)", () => {
+  // e3's rule rX has no practice. Retaking e2 must not fall back to all practice and ask p1 (a rule answered right).
+  const p = [{ id: "p1", format: "mcq", rule: "r1" }, { id: "p2", format: "mcq", rule: "r2" }] as const;
+  const e = [{ id: "e1", format: "mcq", rule: "r1" }, { id: "e2", format: "mcq", rule: "r2" }, { id: "e3", format: "mcq", rule: "rX" }] as const;
+  const oneOfThree = [{ itemId: "p1", correct: true, at: 1 }, { itemId: "p2", correct: true, at: 2 },
+    { itemId: "e1", correct: true, at: 3 }, { itemId: "e2", correct: false, at: 4 }, { itemId: "e3", correct: false, at: 5 }];
+  assert.deepEqual(nextStep(p, e, oneOfThree, true), { kind: "practice", itemId: "p2" });
+  const retaking = [...oneOfThree, { itemId: "p2", correct: true, at: 6 }, { itemId: "e2", correct: true, at: 7 }];
+  assert.deepEqual(nextStep(p, e, retaking), { kind: "exam", itemId: "e3" });
 });
 
 test("retry after Not yet: the next question uses a different published format when one exists", () => {

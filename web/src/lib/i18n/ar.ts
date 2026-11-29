@@ -264,7 +264,7 @@ export const ar = {
     result: {
       score: (correct: number, total: number) => `نتيجتك ${correct} من ${total}`,
       passed: "اجتزت الاختبار، وشارتك محفوظة في ملفك.",
-      notYet: (needed: number) => `تحتاج ${needed} إجابات صحيحة للنجاح. تمرّن على القواعد التي أخطأت فيها، ثم أعد تلك الأسئلة.`,
+      notYet: (needed: number) => `تحتاج ${needed === 1 ? "إجابة صحيحة واحدة" : needed === 2 ? "إجابتين صحيحتين" : needed <= 10 ? `${needed} إجابات صحيحة` : `${needed} إجابة صحيحة`} للنجاح. تمرّن على القواعد التي أخطأت فيها، ثم أعد تلك الأسئلة.`,
       retake: "تمرّن وأعد الاختبار",
     },
     examLabel: "الاختبار",

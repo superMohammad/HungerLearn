@@ -258,7 +258,7 @@ export const en: Dict = {
     result: {
       score: (correct: number, total: number) => `You got ${correct} of ${total}`,
       passed: "You passed, and your badge is saved to your profile.",
-      notYet: (needed: number) => `You need ${needed} correct answers to pass. Practise the rules you missed, then retake those questions.`,
+      notYet: (needed: number) => `You need ${needed === 1 ? "1 correct answer" : `${needed} correct answers`} to pass. Practise the rules you missed, then retake those questions.`,
       retake: "Practise and retake",
     },
     examLabel: "Exam",

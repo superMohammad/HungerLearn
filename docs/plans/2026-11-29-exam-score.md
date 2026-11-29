@@ -2,7 +2,7 @@
 
 **Risk tier:** Enhanced (it changes the mastery rule behind B5's retry and B9's badges).
 **Author:** Yasser (requested after a hands-on test of `main`).
-**Approved:** pending
+**Approved:** @vGolden25 (owner of B5 and B9; Mohammad owns the mastery rule and is asked to review too)
 
 ## Problem
 
@@ -57,6 +57,11 @@ this felt like an endless loop. The learner never saw a score, and supervisors s
 
 ## Risks and rollback
 
-- Learners who already looped under the old rule keep their mastery rows. Their attempts are read with the new
-  rule the next time they answer.
+- Some learners already have answers that pass a round under the new rule (for example 2 of 3) while their row
+  still says in training. There are two catch-ups:
+  - The procedure screen saves the badge when it shows a passed result.
+  - `pnpm mastery:recompute` (`reconcilePassedMastery`) does it once for everyone, so My training, readiness and
+    the badges agree before anyone opens the screen.
+  - Both go through the same `storeMastery`, which keeps a later `needs_refresh` as it is. Re-running changes
+    nothing.
 - Revert the PR to restore the all-correct rule. No data migration either way.

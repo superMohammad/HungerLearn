@@ -201,6 +201,8 @@ export type ExamRounds = {
   passed: boolean;
   /** Exam items the current round still needs. */
   due: string[];
+  /** Exam items that were wrong when the last round ended (what the retake is about); empty before the first. */
+  missed: string[];
   /** Index in the ordered attempts of the answer that ended the last round (-1 before the first). */
   roundEndIndex: number;
 };
@@ -218,6 +220,7 @@ export function examRounds(exam: readonly { id: string }[], ordered: readonly At
   let required = new Set(ids);
   let answered = new Set<string>();
   let rounds = 0, correct = 0, roundEndIndex = -1;
+  let missed: string[] = [];
   for (const [index, a] of ordered.entries()) {
     if (!isExam.has(a.itemId)) continue;
     latest.set(a.itemId, a.correct);
@@ -227,13 +230,14 @@ export function examRounds(exam: readonly { id: string }[], ordered: readonly At
       roundEndIndex = index;
       correct = ids.filter((id) => latest.get(id) === true).length;
       if (passMark(correct, ids.length)) {
-        return { rounds, correct, total: ids.length, passed: true, due: [], roundEndIndex };
+        return { rounds, correct, total: ids.length, passed: true, due: [], missed: [], roundEndIndex };
       }
-      required = new Set(ids.filter((id) => latest.get(id) !== true));
+      missed = ids.filter((id) => latest.get(id) !== true);
+      required = new Set(missed);
       answered = new Set();
     }
   }
-  return { rounds, correct, total: ids.length, passed: false, due: ids.filter((id) => required.has(id) && !answered.has(id)), roundEndIndex };
+  return { rounds, correct, total: ids.length, passed: false, due: ids.filter((id) => required.has(id) && !answered.has(id)), missed, roundEndIndex };
 }
 
 export type NextStep = { kind: "practice" | "exam"; itemId: string } | { kind: "result"; correct: number; total: number; passed: boolean };
@@ -259,14 +263,17 @@ export function nextStep(practice: readonly StepItem[], exam: readonly StepItem[
     const answered = new Set(ordered.map((a) => a.itemId));
     practiceDue = practice.filter((i) => !answered.has(i.id));
   } else {
-    const missedRules = new Set(exam.filter((i) => r.due.includes(i.id) && i.rule !== undefined).map((i) => i.rule));
+    // Fixed for the whole retake: the rules missed when the round ended, not the ones still unanswered.
+    const missed = new Set(r.missed);
+    const missedRules = new Set(exam.filter((i) => missed.has(i.id) && i.rule !== undefined).map((i) => i.rule));
     const targeted = practice.filter((i) => i.rule !== undefined && missedRules.has(i.rule));
     const answeredSince = new Set(sinceRoundEnd.map((a) => a.itemId));
     practiceDue = (targeted.length > 0 ? targeted : practice).filter((i) => !answeredSince.has(i.id));
   }
+  const dueExam = new Set(r.due);
   const due = [
     ...practiceDue.map((i) => ({ kind: "practice" as const, item: i })),
-    ...exam.filter((i) => r.due.includes(i.id)).map((i) => ({ kind: "exam" as const, item: i })),
+    ...exam.filter((i) => dueExam.has(i.id)).map((i) => ({ kind: "exam" as const, item: i })),
   ];
   if (due.length === 0) return result;
   const last = ordered.at(-1);

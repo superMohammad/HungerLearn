@@ -22,7 +22,12 @@ export async function examScores(filter: { learnerId?: string; role?: Role } = {
     FROM training_items i JOIN hl_documents d ON d.document_id = i.document_id AND d.current_version_id = i.version_id
     WHERE i.kind = 'exam' AND i.status = 'published' ${filter.role === undefined ? db`` : db`AND d.role = ${filter.role}`}
     ORDER BY i.ordinal`;
-  const answerable = exams.filter((e) => isAnswerable(e.id, QuestionPayloadSchema.parse(e.payload)));
+  // A malformed payload skips that item (logged), like answerableQuestions, instead of failing every page that shows scores.
+  const answerable = exams.filter((e) => {
+    const parsed = QuestionPayloadSchema.safeParse(e.payload);
+    if (!parsed.success) console.warn("exam item with a malformed payload is left out of the scores", { itemId: e.id });
+    return parsed.success && isAnswerable(e.id, parsed.data);
+  });
   if (answerable.length === 0) return new Map();
   const ids = answerable.map((e) => e.id);
   const attempts = await db<{ learner_id: string; item_id: string; correct: boolean; at: number }[]>`
@@ -33,13 +38,17 @@ export async function examScores(filter: { learnerId?: string; role?: Role } = {
   const procedureOf = new Map<string, string>();
   for (const e of answerable) {
     const key = `${e.document_id}|${e.procedure_key}`;
-    examsByProcedure.set(key, [...(examsByProcedure.get(key) ?? []), { id: e.id }]);
+    const list = examsByProcedure.get(key) ?? [];
+    if (list.length === 0) examsByProcedure.set(key, list);
+    list.push({ id: e.id });
     procedureOf.set(e.id, key);
   }
   const timelines = new Map<string, AttemptLite[]>();
   for (const a of attempts) {
     const key = `${a.learner_id}|${procedureOf.get(a.item_id)}`;
-    timelines.set(key, [...(timelines.get(key) ?? []), { itemId: a.item_id, correct: a.correct, at: a.at }]);
+    const timeline = timelines.get(key) ?? [];
+    if (timeline.length === 0) timelines.set(key, timeline);
+    timeline.push({ itemId: a.item_id, correct: a.correct, at: a.at });
   }
   const scores = new Map<string, ExamScore>();
   for (const [key, timeline] of timelines) {

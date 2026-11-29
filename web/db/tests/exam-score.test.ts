@@ -11,7 +11,7 @@ import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { sql } from "@/lib/db";
 import { examScores, scoreKey } from "@/lib/exam-results";
-import { gradeAnswer, nextScreen, type ScreenMode } from "@/lib/learning";
+import { gradeAnswer, nextScreen, reconcilePassedMastery, type ScreenMode } from "@/lib/learning";
 import { getDocument, getLearner } from "@/lib/repo";
 import type { QuestionPayload } from "@/lib/types";
 import { appEnv, runScript, testAdminUrl, withDatabase } from "./helpers";
@@ -108,6 +108,37 @@ test("2 of 3: a wrong answer does not interrupt the round; the learner passes, e
   assert.deepEqual(await screen("score-2of3", "two-of-three", "auto"), { kind: "result", correct: 2, total: 3, passed: true });
   const scores = await examScores({ learnerId: "score-2of3" });
   assert.deepEqual(scores.get(scoreKey("score-2of3", DOC, "two-of-three")), { correct: 2, total: 3, passed: true });
+});
+
+test("answers given before the two-thirds rule: opening the procedure shows the pass and saves the badge", async () => {
+  const f = await fixture("legacy", ["score-legacy"]);
+  const t = testDb();
+  // Under the old rule (every answer right) 2 of 3 left this learner in training; the new rule passes them.
+  for (const [i, [id, correct]] of ([[f.exams[0], true], [f.exams[1], true], [f.exams[2], false]] as const).entries()) {
+    await t`INSERT INTO attempts (learner_id, item_id, document_id, version_id, procedure_key, kind, format, answer, confidence, correct, created_at)
+            VALUES ('score-legacy', ${id}, ${DOC}, ${VERSION}, 'legacy', 'exam', 'mcq', '{}'::jsonb, 'sure', ${correct}, now() + make_interval(secs => ${i}))`;
+  }
+  await t`INSERT INTO mastery (learner_id, document_id, procedure_key, version_id, state) VALUES ('score-legacy', ${DOC}, 'legacy', ${VERSION}, 'in_progress')`;
+  assert.deepEqual(await screen("score-legacy", "legacy", "auto"), { kind: "result", correct: 2, total: 3, passed: true });
+  const [row] = await t<{ state: string }[]>`SELECT state FROM mastery WHERE learner_id = 'score-legacy' AND procedure_key = 'legacy'`;
+  assert.equal(row.state, "mastered", "the stored badge caught up with the result the learner sees");
+});
+
+test("mastery:recompute gives the badge to every learner whose answers already pass, without opening the screen; re-running changes nothing", async () => {
+  const f = await fixture("backfill", ["score-backfill", "score-backfill-fail"]);
+  const t = testDb();
+  const answers = { "score-backfill": [true, true, false], "score-backfill-fail": [true, false, false] } as const;
+  for (const [learnerId, results] of Object.entries(answers)) {
+    for (const [i, correct] of results.entries()) {
+      await t`INSERT INTO attempts (learner_id, item_id, document_id, version_id, procedure_key, kind, format, answer, confidence, correct, created_at)
+              VALUES (${learnerId}, ${f.exams[i]}, ${DOC}, ${VERSION}, 'backfill', 'exam', 'mcq', '{}'::jsonb, 'sure', ${correct}, now() + make_interval(secs => ${i}))`;
+    }
+    await t`INSERT INTO mastery (learner_id, document_id, procedure_key, version_id, state) VALUES (${learnerId}, ${DOC}, 'backfill', ${VERSION}, 'in_progress')`;
+  }
+  assert.ok(await reconcilePassedMastery() >= 1);
+  const rows = await t<{ learner_id: string; state: string }[]>`SELECT learner_id, state FROM mastery WHERE procedure_key = 'backfill' ORDER BY learner_id`;
+  assert.deepEqual(rows.map((r) => [r.learner_id, r.state]), [["score-backfill", "mastered"], ["score-backfill-fail", "in_progress"]]);
+  assert.equal(await reconcilePassedMastery(), 0, "nothing left to update");
 });
 
 test("1 of 3: the result waits; a retake practises the missed rules, re-asks only the wrong questions, then passes", async () => {

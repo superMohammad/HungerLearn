@@ -25,7 +25,7 @@ async function ProcedureScreen({ params, searchParams }: { params: PageProps<"/[
         <TitleTranslation translation={screen.titleTranslation} documentLanguage={doc.language} uiLanguage={lang} className="mb-2 block text-lg text-ink" />
         <Link href="/learn" className="text-sm underline underline-offset-4">{t.learn.backToProcedures}</Link>
       </PageHeader>
-      {screen.kind === "screen" && screen.changesAvailable && screen.spec.kind !== "what_changed" ? (
+      {(screen.kind === "screen" && screen.changesAvailable && screen.spec.kind !== "what_changed") || (screen.kind === "result" && screen.changesAvailable && !screen.passed) ? (
         <p className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-brand bg-surface p-4 text-sm text-ink">
           <span>{t.learn.changes.recheck}</span>
           <Link href={`/learn/${documentId}/${proc}?changes=1`} className="font-bold underline underline-offset-4">{t.learn.changes.review}</Link>

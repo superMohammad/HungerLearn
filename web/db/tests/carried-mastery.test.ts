@@ -55,8 +55,11 @@ const MCQ: QuestionPayload = {
   options: [{ text: "بعد 10 دقائق", correct: true, misconception: null }, { text: "بعد ساعة", correct: false, misconception: null }],
 };
 
-/** Upload v2 is current; the procedure's training (lesson + exam) is published on v2; the learner's mastery row is as given. */
-async function fixture(procedureKey: string, learnerId: string, mastery: { state: string; versionId: string } | null): Promise<void> {
+/**
+ * Upload v2 is current; the procedure's training (lesson + exam) is published on v2, carried over from v1
+ * (carried_over events) or generated anew on v2 ("generated" events); the learner's mastery row is as given.
+ */
+async function fixture(procedureKey: string, learnerId: string, mastery: { state: string; versionId: string } | null, how: "carried_over" | "generated"): Promise<void> {
   const t = testDb();
   await t`INSERT INTO hl_documents (document_id, title, role, language, current_version_id)
           VALUES (${DOC}, 'انتظار الاستلام', 'courier', 'ar', 'v2') ON CONFLICT DO NOTHING`;
@@ -67,10 +70,15 @@ async function fixture(procedureKey: string, learnerId: string, mastery: { state
     INSERT INTO training_packages (procedure_id, document_id, version_id, procedure_key, role, language, status, flags, resource_requests, ideas)
     VALUES (${proc.id}, ${DOC}, 'v2', ${procedureKey}, 'courier', 'ar', 'ok', '[]', '[]', '[]') RETURNING id`;
   const lesson = { title: "تأخر التجهيز", key_points: [{ text: "أرسل بلاغ التأخر بعد 10 دقائق", stable_id: "CW-02", quote: "بعد 10 دقائق" }], video: null };
-  await t`
+  const items = await t<{ id: string }[]>`
     INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote, payload, status)
     VALUES (${pkg.id}, ${DOC}, 'v2', ${procedureKey}, 'courier', 'lesson', 0, 'CW-02', 'بعد 10 دقائق', ${t.json(lesson as never)}, 'published'),
-           (${pkg.id}, ${DOC}, 'v2', ${procedureKey}, 'courier', 'exam', 1, 'CW-02', 'بعد 10 دقائق', ${t.json(MCQ as never)}, 'published')`;
+           (${pkg.id}, ${DOC}, 'v2', ${procedureKey}, 'courier', 'exam', 1, 'CW-02', 'بعد 10 دقائق', ${t.json(MCQ as never)}, 'published')
+    RETURNING id`;
+  for (const item of items) {
+    await t`INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
+            VALUES (${item.id}, 'ai:pipeline', ${how}, NULL, 'published', 'v2', '')`;
+  }
   await t`INSERT INTO learners (learner_id, name, role, branch, language, device) VALUES (${learnerId}, 'Fahad', 'courier', 'riyadh', 'ar', 'laptop')`;
   if (mastery !== null) {
     await t`INSERT INTO mastery (learner_id, document_id, procedure_key, version_id, state) VALUES (${learnerId}, ${DOC}, ${procedureKey}, ${mastery.versionId}, ${mastery.state})`;
@@ -83,15 +91,21 @@ async function screenKind(learnerId: string, procedureKey: string, mode: "auto" 
 }
 
 test("a learner who passed v1 keeps the badge on a procedure carried over to v2: not asked again", async () => {
-  await fixture("carried", "verify-carried", { state: "mastered", versionId: "v1" });
+  await fixture("carried", "verify-carried", { state: "mastered", versionId: "v1" }, "carried_over");
   assert.equal(await screenKind("verify-carried", "carried", "auto"), "mastered");
   assert.equal(await screenKind("verify-carried", "carried", "questions"), "mastered");
   assert.equal(await screenKind("verify-carried", "carried", "lesson"), "lesson", "the lesson stays reachable to review");
 });
 
 test("a learner still in training, or new to the procedure, takes the v2 training as usual", async () => {
-  await fixture("carried-progress", "verify-carried-progress", { state: "in_progress", versionId: "v1" });
+  await fixture("carried-progress", "verify-carried-progress", { state: "in_progress", versionId: "v1" }, "carried_over");
   assert.equal(await screenKind("verify-carried-progress", "carried-progress", "questions"), "question");
-  await fixture("carried-new", "verify-carried-new", null);
+  await fixture("carried-new", "verify-carried-new", null, "carried_over");
   assert.equal(await screenKind("verify-carried-new", "carried-new", "auto"), "lesson");
+});
+
+test("a badge from v1 does not stand for a procedure generated anew on v2, even without a needs_refresh flag", async () => {
+  // E.g. the learner passed v1 while the update was still regenerating this changed procedure.
+  await fixture("regenerated", "verify-regenerated", { state: "mastered", versionId: "v1" }, "generated");
+  assert.equal(await screenKind("verify-regenerated", "regenerated", "questions"), "question");
 });

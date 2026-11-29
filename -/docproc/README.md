@@ -61,6 +61,8 @@ pip install -e ".[anthropic]"
 #   DOCPROC_ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+**Model choice:** use Gemma 4 (local `gemma4:latest`, or `google/gemma-4-26b-a4b-it` on OpenRouter) for extraction. `z-ai/glm-5.3` puts the section heading in `quote` and the rule in `statement`, so title-only clauses collapse into one (team test, issue #39). GLM is fine for the web app's training generation.
+
 `DOCPROC_LLM=fixture` is a deterministic, rule-based extractor. It returns the same Pydantic schema as a real LLM, so the whole graph can be tested without a key.
 
 ### Your own documents

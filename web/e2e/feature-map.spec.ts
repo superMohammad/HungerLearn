@@ -287,8 +287,8 @@ async function answerMcq(page: Page, option: string, sure: string): Promise<void
  */
 test.describe("F05 what changed before the new exam (B7)", () => {
   const UI = {
-    ar: { whatChanged: "ما الذي تغيّر؟", from: "الرفع رقم 1", to: "الرفع رقم 2", toSkipped: "الرفع رقم 3", continue: "تابع إلى الدرس", start: "ابدأ التدريب", sure: "متأكد", next: "التالي", refresh: "يحتاج إعادة تدريب", back: "العودة لإجراءاتي", review: "راجع ما تغيّر" },
-    en: { whatChanged: "What changed?", from: "Upload 1", to: "Upload 2", toSkipped: "Upload 3", continue: "Continue to the lesson", start: "Start training", sure: "I'm sure", next: "Next", refresh: "Needs a refresher", back: "Back to my procedures", review: "Review what changed" },
+    ar: { whatChanged: "ما الذي تغيّر؟", from: "الرفع رقم 1", to: "الرفع رقم 2", toSkipped: "الرفع رقم 3", continue: "تابع إلى الدرس", start: "ابدأ التدريب", sure: "متأكد", next: "التالي", refresh: "يحتاج إعادة تدريب", review: "راجع ما تغيّر", retake: "تمرّن وأعد الاختبار", seeResult: "اعرض نتيجتك", failed: "نتيجتك 0 من 1", passed: "نتيجتك 1 من 1" },
+    en: { whatChanged: "What changed?", from: "Upload 1", to: "Upload 2", toSkipped: "Upload 3", continue: "Continue to the lesson", start: "Start training", sure: "I'm sure", next: "Next", refresh: "Needs a refresher", review: "Review what changed", retake: "Practise and retake", seeResult: "See your result", failed: "You got 0 of 1", passed: "You got 1 of 1" },
   } as const;
   const CASES = [
     { doc: "Arabic courier document", spec: COURIER, shown: [CW02_V1, CW02_V2], hidden: [CW01, CW04], learners: { ar: "khalid@hungerlearn.test", en: "haya@hungerlearn.test" } },
@@ -380,13 +380,16 @@ test.describe("F05 what changed before the new exam (B7)", () => {
       await page.goto("/learn");
       await expect(page.locator(`li a[href*="${s.procedureKey}"]`)).toContainText(ui.refresh);
 
-      await page.goto(s.path); // first answer given: the flow continues, What changed stays one click away
-      await expect(page.getByRole("link", { name: ui.review })).toBeVisible();
-      await answerMcq(page, r.spec.right, ui.sure); // practice again after the failed exam
+      await page.goto(s.path); // the round ended below the pass mark: the result waits for a retake
+      await expect(page.getByTestId("exam-score")).toHaveText(ui.failed);
+      await expect(page.getByRole("link", { name: ui.review })).toBeVisible(); // What changed stays one click away
+      await page.getByRole("link", { name: ui.retake }).click();
+      await answerMcq(page, r.spec.right, ui.sure); // practice of the missed rule
       await page.getByRole("button", { name: ui.next, exact: true }).click();
       await answerMcq(page, r.spec.right, ui.sure); // exam, right
-      await page.getByRole("link", { name: ui.back }).click();
-      await expect(page).toHaveURL(/\/learn$/);
+      await page.getByRole("button", { name: ui.seeResult }).click();
+      await expect(page.getByTestId("exam-score")).toHaveText(ui.passed);
+      await page.goto("/learn");
       const card = page.locator(`li a[href*="${s.procedureKey}"]`);
       await expect(card.getByTestId("badge-earned")).toHaveCount(1);
       await expect(card).toContainText(DICTIONARIES[r.lang].learn.badgeEarned);
@@ -459,8 +462,9 @@ test.describe("F05 badges: one per mastered procedure, rechecked after an update
       await answerMcq(page, c.spec.right, t.screen.sure); // practice
       await page.getByRole("button", { name: t.screen.next, exact: true }).click();
       await answerMcq(page, c.spec.right, t.screen.sure); // revised exam
-      await page.getByRole("link", { name: t.screen.backToProcedures }).click();
-      await expect(page).toHaveURL(/\/learn$/);
+      await page.getByRole("button", { name: t.screen.seeResult }).click();
+      await expect(page.getByTestId("exam-score")).toHaveText(t.learn.result.score(1, 1));
+      await page.goto("/learn");
       for (const card of [changed, unchanged]) await expect(card.getByTestId("badge-earned")).toHaveCount(1);
       expect(await badgeTotal(page)).toBe(before);
       await shot(page, `3-revised-exam-passed-${c.lang}`);

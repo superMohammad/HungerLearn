@@ -105,7 +105,7 @@ test("an unanswerable practice question is skipped: Start training shows a quest
   assert.deepEqual(await screen("verify-empty-practice", "empty-practice", "questions"), { kind: "question", itemId: f.exams[0] });
   const passed = await gradeAnswer(await getLearner("verify-empty-practice"), f.exams[0], RIGHT, "sure");
   assert.equal(passed.state, "mastered");
-  assert.equal((await screen("verify-empty-practice", "empty-practice", "questions")).kind, "mastered");
+  assert.equal((await screen("verify-empty-practice", "empty-practice", "questions")).kind, "result", "the passed result screen (1 of 1)");
 });
 
 test("an unanswerable exam question neither traps the learner nor blocks the badge", async () => {
@@ -114,7 +114,7 @@ test("an unanswerable exam question neither traps the learner nor blocks the bad
   assert.deepEqual(await screen("verify-empty-exam", "empty-exam", "questions"), { kind: "question", itemId: f.exams[1] });
   const passed = await gradeAnswer(await getLearner("verify-empty-exam"), f.exams[1], RIGHT, "sure");
   assert.equal(passed.state, "mastered");
-  assert.equal((await screen("verify-empty-exam", "empty-exam", "questions")).kind, "mastered");
+  assert.equal((await screen("verify-empty-exam", "empty-exam", "questions")).kind, "result", "the passed result screen (1 of 1)");
 });
 
 test("with no answerable exam question the procedure is not ready: no loop and no badge", async () => {

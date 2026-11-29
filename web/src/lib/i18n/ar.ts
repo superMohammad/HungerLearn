@@ -262,6 +262,15 @@ export const ar = {
     backToProcedures: "→ إجراءاتي",
     masteredBanner: "اجتزت هذا الإجراء، وشارتك محفوظة في ملفك.",
     reviewLesson: "راجع الشرح والفيديو",
+    result: {
+      score: (correct: number, total: number) => `نتيجتك ${correct} من ${total}`,
+      passed: "اجتزت الاختبار، وشارتك محفوظة في ملفك.",
+      notYet: (needed: number) => `تحتاج ${needed === 1 ? "إجابة صحيحة واحدة" : needed === 2 ? "إجابتين صحيحتين" : needed <= 10 ? `${needed} إجابات صحيحة` : `${needed} إجابة صحيحة`} للنجاح. تمرّن على القواعد التي أخطأت فيها، ثم أعد تلك الأسئلة.`,
+      retake: "تمرّن وأعد الاختبار",
+    },
+    examLabel: "الاختبار",
+    examPassed: "ناجح",
+    examNotYet: "لم ينجح بعد",
     empty: "لا يوجد محتوى منشور بعد.",
     loadingScreen: "جارٍ تجهيز الشاشة…",
     changes: {
@@ -296,7 +305,7 @@ export const ar = {
     wrong: "✗ إجابة غير صحيحة",
     correctAnswer: "الإجابة الصحيحة:",
     mastered: "اجتزت هذا الإجراء وحصلت على شارة جديدة",
-    backToProcedures: "العودة لإجراءاتي",
+    seeResult: "اعرض نتيجتك",
     next: "التالي",
   },
   admin: {
@@ -490,6 +499,10 @@ export const ar = {
       procedure: "الإجراء",
       state: "الحالة",
       confidentWrong: "أخطأ وهو واثق",
+      examResults: "نتائج الاختبارات",
+      examResultsNote: "النتيجة عند انتهاء آخر جولة اختبار لكل متدرب. ينجح من يجيب على ثلثي الأسئلة صحيحاً ويحصل على الشارة.",
+      score: "النتيجة",
+      result: "الحالة",
     },
     scoreboard: {
       eyebrow: "نتائج التقييم",

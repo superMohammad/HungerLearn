@@ -256,6 +256,15 @@ export const en: Dict = {
     backToProcedures: "← My procedures",
     masteredBanner: "You passed this procedure, and your badge is saved to your profile.",
     reviewLesson: "Review the lesson and video",
+    result: {
+      score: (correct: number, total: number) => `You got ${correct} of ${total}`,
+      passed: "You passed, and your badge is saved to your profile.",
+      notYet: (needed: number) => `You need ${needed === 1 ? "1 correct answer" : `${needed} correct answers`} to pass. Practise the rules you missed, then retake those questions.`,
+      retake: "Practise and retake",
+    },
+    examLabel: "Exam",
+    examPassed: "Passed",
+    examNotYet: "Not passed yet",
     empty: "Nothing has been published here yet.",
     loadingScreen: "Getting your screen ready…",
     changes: {
@@ -290,7 +299,7 @@ export const en: Dict = {
     wrong: "✗ Not quite",
     correctAnswer: "The right answer:",
     mastered: "You passed this procedure and earned a new badge",
-    backToProcedures: "Back to my procedures",
+    seeResult: "See your result",
     next: "Next",
   },
   admin: {
@@ -484,6 +493,10 @@ export const en: Dict = {
       procedure: "Procedure",
       state: "Status",
       confidentWrong: "Confident but wrong",
+      examResults: "Exam results",
+      examResultsNote: "The score when each learner's last exam round ended. Two thirds correct passes and earns the badge.",
+      score: "Score",
+      result: "Result",
     },
     scoreboard: {
       eyebrow: "Evaluation results",

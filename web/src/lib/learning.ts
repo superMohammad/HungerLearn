@@ -1,7 +1,8 @@
 import "server-only";
 import { netChanges } from "@/lib/carry-over";
-import { composeScreen, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
+import { composeScreen, examRounds, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
 import { sql } from "@/lib/db";
+import { examScores, scoreKey } from "@/lib/exam-results";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
 import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
@@ -45,6 +46,8 @@ export async function listAttempts(learnerId: string, documentId: string, versio
 export type LearnScreen =
   | { kind: "screen"; spec: ScreenSpec; title: string; titleTranslation: string | null; changesAvailable: boolean }
   | { kind: "mastered"; title: string; titleTranslation: string | null }
+  /** The end of an exam round: the score, and whether it reached the pass mark (badge) or a retake is offered. */
+  | { kind: "result"; correct: number; total: number; passed: boolean; title: string; titleTranslation: string | null; changesAvailable: boolean }
   | { kind: "empty"; title: string; titleTranslation: string | null };
 
 /**
@@ -57,8 +60,9 @@ export type LearnScreen =
  * A learner whose badge was earned on an earlier upload sees "passed", not the carried copy of the same
  * training, when every later upload carried the procedure over unchanged (see carriedSince).
  * With nothing to show, "changes" behaves like "auto".
+ * Mode "retake" starts a retake after a round below the pass mark (the result screen's button).
  */
-export type ScreenMode = "auto" | "lesson" | "questions" | "changes";
+export type ScreenMode = "auto" | "lesson" | "questions" | "changes" | "retake";
 
 async function storedMastery(learnerId: string, documentId: string, procedureKey: string): Promise<{ state: MasteryState; versionId: string } | null> {
   const rows = await sql()<{ state: MasteryState; version_id: string }[]>`
@@ -146,14 +150,22 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   // Without an exam the learner can answer, the procedure cannot be passed: not ready rather than a loop (#38).
   if (!questions.some((q) => q.kind === "exam")) return { kind: "empty", title: procedure.title, titleTranslation: procedure.titleTranslation };
   // B5's different-format retry wins; the layout only orders the due items (see nextStepForLayout).
-  const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene });
+  const asStep = (q: QuestionItem) => ({ id: q.id, format: q.payload.format, scene: q.payload.scene, rule: q.stableId });
   const step = nextStepForLayout(
     layout, ready,
     questions.filter((q) => q.kind === "practice").map(asStep),
     questions.filter((q) => q.kind === "exam").map(asStep),
     attempts,
+    mode === "retake",
   );
-  if (step.kind === "mastered") return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
+  if (step.kind === "result") {
+    // Answers given before the two-thirds rule can already pass a round; the stored badge catches up here, since a
+    // passed round asks nothing more (so no answer would ever update it). Same needs_refresh rule as an answer.
+    if (step.passed && stored?.state !== "mastered") {
+      await storeMastery(learner.learnerId, doc.documentId, procedureKey, versionId, "mastered");
+    }
+    return { kind: "result", correct: step.correct, total: step.total, passed: step.passed, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
+  }
   const q = questions.find((x) => x.id === step.itemId) as QuestionItem;
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
   const spec = composeScreen({ role: learner.role, device: learner.device, itemId: q.id, phase: step.kind, question: q.payload, video: ready, fallback });
@@ -191,29 +203,22 @@ async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionI
 }
 
 /**
- * Mastered once every answerable published exam item's latest attempt is correct (an item the learner can
- * never be shown does not block the badge, #38). "Latest" breaks created_at ties by id, the same order as
- * listAttempts, so the stored state matches the next screen.
+ * Mastered once an exam round reaches the pass mark (examRounds, the same rule as the learner's screen), over the
+ * answerable published exam items: an item the learner can never be shown does not count (#38). The attempts come
+ * from listAttempts, oldest first with ties by id, so the stored state matches the next screen.
  */
 export async function masteryState(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<MasteryState> {
-  const exams = answerableQuestions(await listPublishedItems(documentId, versionId, procedureKey), documentId, versionId, procedureKey)
-    .filter((q) => q.kind === "exam").map((q) => q.id);
+  const [items, attempts] = await Promise.all([
+    listPublishedItems(documentId, versionId, procedureKey),
+    listAttempts(learnerId, documentId, versionId, procedureKey),
+  ]);
+  const exams = answerableQuestions(items, documentId, versionId, procedureKey).filter((q) => q.kind === "exam");
   if (exams.length === 0) return "in_progress";
-  const [row] = await sql()<{ exams: number; passed: number }[]>`
-    SELECT COUNT(*)::int AS exams,
-           COUNT(*) FILTER (WHERE (SELECT a.correct FROM attempts a WHERE a.item_id = i.id AND a.learner_id = ${learnerId}
-                                   ORDER BY a.created_at DESC, a.id DESC LIMIT 1))::int AS passed
-    FROM training_items i
-    WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.procedure_key = ${procedureKey}
-      AND i.kind = 'exam' AND i.status = 'published' AND i.id = ANY(${exams}::uuid[])`;
-  return row.exams > 0 && row.passed === row.exams ? "mastered" : "in_progress";
+  return examRounds(exams, attempts).passed ? "mastered" : "in_progress";
 }
 
 /**
- * Stores the attempt and updates mastery: mastered once every exam item's latest attempt is correct.
- * A badge being re-checked (needs_refresh) stays so, at the version where the refresh started, until the
- * learner passes the exam of that upload or a later one (B7). Upload ids are v1, v2, … (repo.ts nextVersionId),
- * so an answer on older training (still published while the update runs) can never clear it.
+ * Stores the attempt and updates mastery: mastered once an exam round reaches the pass mark (masteryState).
  */
 async function record(learner: Learner, q: QuestionItem, answer: unknown, confidence: Confidence, correct: boolean): Promise<MasteryState> {
   await sql()`
@@ -221,9 +226,44 @@ async function record(learner: Learner, q: QuestionItem, answer: unknown, confid
     VALUES (${learner.learnerId}, ${q.id}, ${q.documentId}, ${q.versionId}, ${q.procedureKey}, ${q.kind}, ${q.payload.format},
             ${sql().json(answer as never)}, ${confidence}, ${correct})`;
   const state = await masteryState(learner.learnerId, q.documentId, q.versionId, q.procedureKey);
+  return storeMastery(learner.learnerId, q.documentId, q.procedureKey, q.versionId, state);
+}
+
+/**
+ * One-off catch-up after the two-thirds rule (pnpm mastery:recompute): every learner × procedure whose answers on the
+ * current version already pass a round, but whose stored state is not mastered, gets the badge (storeMastery, so a
+ * needs_refresh started on a later upload stays). Re-running it changes nothing. Returns how many rows it updated.
+ */
+export async function reconcilePassedMastery(): Promise<number> {
+  const [scores, docs, stored] = await Promise.all([
+    examScores(),
+    sql()<{ document_id: string; current_version_id: string }[]>`SELECT document_id, current_version_id FROM hl_documents WHERE current_version_id IS NOT NULL`,
+    sql()<{ learner_id: string; document_id: string; procedure_key: string; state: MasteryState }[]>`SELECT learner_id, document_id, procedure_key, state FROM mastery`,
+  ]);
+  const current = new Map(docs.map((d) => [d.document_id, d.current_version_id]));
+  const state = new Map(stored.map((m) => [scoreKey(m.learner_id, m.document_id, m.procedure_key), m.state]));
+  let updated = 0;
+  for (const [key, score] of scores) {
+    if (!score.passed || state.get(key) === "mastered") continue;
+    const [learnerId, documentId, procedureKey] = key.split("|");
+    const versionId = current.get(documentId);
+    if (versionId === undefined) continue;
+    await storeMastery(learnerId, documentId, procedureKey, versionId, "mastered");
+    updated += 1;
+  }
+  return updated;
+}
+
+/**
+ * Writes a learner's mastery state for a procedure version and returns what is stored. A badge being re-checked
+ * (needs_refresh) stays so, at the version where the refresh started, until the learner passes the exam of that
+ * upload or a later one (B7). Upload ids are v1, v2, … (repo.ts nextVersionId), so an answer on older training
+ * (still published while the update runs) can never clear it.
+ */
+async function storeMastery(learnerId: string, documentId: string, procedureKey: string, versionId: string, state: MasteryState): Promise<MasteryState> {
   const [stored] = await sql()<{ state: MasteryState }[]>`
     INSERT INTO mastery (learner_id, document_id, procedure_key, version_id, state)
-    VALUES (${learner.learnerId}, ${q.documentId}, ${q.procedureKey}, ${q.versionId}, ${state})
+    VALUES (${learnerId}, ${documentId}, ${procedureKey}, ${versionId}, ${state})
     ON CONFLICT (learner_id, document_id, procedure_key) DO UPDATE
       -- Keep needs_refresh unless this answer passed the upload that started the refresh or a later one.
       SET version_id = CASE WHEN mastery.state = 'needs_refresh' AND (EXCLUDED.state <> 'mastered'

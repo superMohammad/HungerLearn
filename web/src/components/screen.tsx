@@ -213,13 +213,10 @@ function Question({ spec }: { spec: QuestionScreen }) {
             <p className="mt-3 rounded-2xl bg-accent p-4 text-center text-lg font-bold text-on-accent">{t.screen.mastered}</p>
           ) : null}
           <div className="mt-4">
-            {result.state === "mastered" ? (
-              <Link href="/learn" className="inline-flex min-h-12 items-center rounded-2xl bg-brand px-6 font-bold text-bg">{t.screen.backToProcedures}</Link>
-            ) : (
-              <button type="button" onClick={() => { router.replace(`${pathname}?start=1`); router.refresh(); }} className="min-h-12 cursor-pointer rounded-2xl bg-brand px-6 font-bold text-bg">
-                {t.screen.next}
-              </button>
-            )}
+            {/* After the round's last answer the next screen is the result ("You got 2 of 3"), passed or not. */}
+            <button type="button" onClick={() => { router.replace(`${pathname}?start=1`); router.refresh(); }} className="min-h-12 cursor-pointer rounded-2xl bg-brand px-6 font-bold text-bg">
+              {result.state === "mastered" ? t.screen.seeResult : t.screen.next}
+            </button>
           </div>
         </section>
       ) : null}

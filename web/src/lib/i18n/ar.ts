@@ -510,7 +510,6 @@ export const ar = {
   },
   /** Live training sessions (W7 part 1). */
   sessions: {
-    nav: "الجلسات",
     eyebrow: "التدريب المباشر",
     title: "جلسات التدريب المباشر",
     intro: "افتح جلسة على إجراءات محددة، وشارك رمزها مع المتدربين، وتابع تقدّمهم مباشرة.",
@@ -520,7 +519,6 @@ export const ar = {
     titlePlaceholder: "تدريب فريق الملقا الصباحي",
     document: "الدليل",
     chooseDocument: "اختر دليلاً",
-    showProcedures: "اعرض إجراءاته",
     procedures: "الإجراءات المشمولة",
     start: "ابدأ الجلسة",
     starting: "نبدأ الجلسة…",
@@ -539,13 +537,13 @@ export const ar = {
     close: "أغلق الجلسة",
     closing: "نغلق الجلسة…",
     closedNote: "أُغلقت الجلسة، وهذه اللوحة محفوظة كما كانت عند الإغلاق.",
-    back: "← كل الجلسات",
+    back: "كل الجلسات",
     join: {
       title: "انضم إلى جلسة",
       code: "رمز الجلسة",
       submit: "انضم",
       joining: "ننضم…",
-      joined: "انضممت إلى الجلسة. إجراءاتها في الأسفل.",
+      joined: "انضممت إلى الجلسة، وتجدها أعلاه مع إجراءاتها.",
     },
     yourSessions: "جلساتك المباشرة",
     errors: {

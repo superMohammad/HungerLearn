@@ -35,6 +35,21 @@ async function signIn(page: Page, email: string): Promise<void> {
 }
 
 /**
+ * Signs up a fresh learner of this role. The join rate limit (5 tries a minute per account) lives in the
+ * server's memory, so a seeded account would carry tries over from an earlier run within the same minute.
+ */
+async function signUpFresh(page: Page, role: "courier" | "employee", label: string): Promise<void> {
+  await page.goto("/signup");
+  await page.locator(`label:has(input[name="role"][value="${role}"])`).click();
+  await page.locator('input[name="nameEn"]').fill(`Verify ${role}`);
+  await page.locator('select[name="branch"]').selectOption({ index: 1 });
+  await page.locator('input[name="email"]').fill(`verify-${label}-${Date.now()}@verify.hungerlearn.test`);
+  await page.locator('input[name="password"]').fill("a-long-enough-password");
+  await page.locator('form button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/learn$/);
+}
+
+/**
  * A feature-map test: the body, then a wait until no loading state is visible. Playwright takes the evidence
  * screenshot as soon as the test body returns (before afterEach hooks), so the wait must be part of the body.
  * Every Suspense fallback is the shared Skeleton, which carries aria-busy="true" (src/lib/loading.test.ts keeps it so).
@@ -440,7 +455,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
   test.afterAll(async () => { await removeFixtures(fixtures); });
 
   for (const { lang } of LANGS) {
-    row(`an admin opens a session, a courier joins with the code, a partner is refused, closing ends it (${lang})`, async (page) => {
+    row(`an admin opens a session, a courier joins with the code, another role is refused and rate-limited, a learner can't open the board, closing ends it (${lang})`, async (page) => {
       if (fixtures === undefined) throw new Error("F09 fixtures were not created");
       const t = DICTIONARIES[lang];
       const courierDoc = fixtures.byRole.courier.documentId;
@@ -462,8 +477,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       if (learner === undefined) throw new Error("no browser for the learner context");
       const lp = await learner.newPage();
       await useLanguage(lp, lang);
-      await signIn(lp, "khalid@hungerlearn.test");
-      await expect(lp).toHaveURL(/\/learn$/);
+      await signUpFresh(lp, "courier", `f09-courier-${lang}`);
       await lp.locator('input[name="code"]').fill(code.toLowerCase());
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
@@ -473,16 +487,37 @@ test.describe("F09 live training session: open, join with the code, live board, 
       if (partner === undefined) throw new Error("no browser for the partner context");
       const pp = await partner.newPage();
       await useLanguage(pp, lang);
-      await signIn(pp, "laymouna@hungerlearn.test");
-      await expect(pp).toHaveURL(/\/learn$/);
+      await signUpFresh(pp, "employee", `f09-employee-${lang}`);
       await pp.locator('input[name="code"]').fill(code);
       await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
-      await expect(pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.role);
+      const partnerJoin = pp.locator("form").filter({ has: pp.locator('input[name="code"]') });
+      await expect(partnerJoin.getByRole("alert")).toHaveText(t.sessions.errors.role);
+      // Tries 2-5 with a wrong code are answered; the 6th inside a minute is refused by the rate limit.
+      for (let attempt = 2; attempt <= 6; attempt += 1) {
+        await pp.locator('input[name="code"]').fill(attempt === 6 ? code : "ZZZZZZ");
+        // Wait for the server action's answer: the alert text repeats, so it alone cannot tell tries apart.
+        await Promise.all([
+          pp.waitForResponse((r) => r.request().method() === "POST"),
+          partnerJoin.locator('button[type="submit"]').click(),
+        ]);
+        await expect(partnerJoin.getByRole("alert"), `join try ${attempt}`).toHaveText(attempt === 6 ? t.sessions.errors.tooMany : t.sessions.errors.code);
+      }
+
+      // The board is admin-only: a signed-in learner who opens its URL is sent away and never sees it.
+      for (const adminPath of [new URL(sessionUrl).pathname, "/admin/sessions"]) {
+        // The guard runs inside the page's Suspense boundary, so the redirect arrives in the stream and replaces
+        // the navigation; wait for the commit only, then for where the learner lands.
+        await lp.goto(adminPath, { waitUntil: "commit" });
+        await expect(lp).toHaveURL(/\/learn$/);
+        await expect(lp.getByText(code)).toHaveCount(0);
+      }
 
       // The admin's board polls every 5 s; the courier appears without a manual reload.
       await expect(page.locator("table tbody tr")).toHaveCount(1, { timeout: 15_000 });
       await page.getByRole("button", { name: t.sessions.close }).click();
       await expect(page.getByText(t.sessions.closedNote)).toBeVisible();
+      await page.goto("/admin/sessions/not-a-session-id");
+      await expect(page.getByText(t.errors.notFound)).toBeVisible();
 
       await lp.goto("/learn");
       await lp.locator('input[name="code"]').fill(code);

@@ -2,6 +2,7 @@
  * Live training sessions (W7 part 1), the pure part: join codes, the join rate limit, and the live board.
  * No I/O; live-sessions.ts does the database work.
  */
+import type { PersonName } from "@/lib/names";
 import type { MasteryState } from "@/lib/types";
 
 /** 31 characters without look-alikes (no 0/O, 1/I/L): easy to read aloud and type on a phone. */
@@ -40,12 +41,12 @@ export function allowJoinAttempt(history: readonly number[], now: number): { all
 
 export type BoardInput = {
   procedureKeys: readonly string[];
-  members: readonly { learnerId: string; name: string }[];
+  members: readonly { learnerId: string; name: PersonName }[];
   mastery: readonly { learnerId: string; procedureKey: string; state: MasteryState }[];
   confidentWrong: readonly { learnerId: string; procedureKey: string; count: number }[];
 };
 export type BoardCell = { procedureKey: string; state: MasteryState; confidentWrong: number };
-export type BoardRow = { learnerId: string; name: string; cells: BoardCell[]; mastered: number };
+export type BoardRow = { learnerId: string; name: PersonName; cells: BoardCell[]; mastered: number };
 export type Board = { rows: BoardRow[]; totals: { members: number; cells: number; mastered: number; confidentWrong: number } };
 
 /** The live board: one row per member (sorted by name), one cell per session procedure in session order. */
@@ -54,7 +55,7 @@ export function buildBoard(input: BoardInput): Board {
   const states = new Map(input.mastery.map((m) => [key(m.learnerId, m.procedureKey), m.state]));
   const wrong = new Map(input.confidentWrong.map((w) => [key(w.learnerId, w.procedureKey), w.count]));
   const rows = [...input.members]
-    .sort((a, b) => a.name.localeCompare(b.name) || a.learnerId.localeCompare(b.learnerId))
+    .sort((a, b) => a.name.en.localeCompare(b.name.en) || a.learnerId.localeCompare(b.learnerId))
     .map((m) => {
       const cells = input.procedureKeys.map((p) => ({
         procedureKey: p,

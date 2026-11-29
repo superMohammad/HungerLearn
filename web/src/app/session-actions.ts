@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { allowJoinAttempt } from "@/lib/live-session-rules";
-import { closeTrainingSession, createTrainingSession, joinTrainingSession } from "@/lib/live-sessions";
+import { closeTrainingSession, createTrainingSession, isSessionId, joinTrainingSession } from "@/lib/live-sessions";
 import { getLearner } from "@/lib/repo";
 import { requireAdmin, requireLearner } from "@/lib/session";
 
@@ -16,7 +16,8 @@ export type SessionFormState = { error: SessionErrorKey | null; joined: boolean 
 const CreateSessionSchema = z.object({
   title: z.string().trim().min(3).max(120),
   documentId: z.string().min(1),
-  procedureKeys: z.array(z.string().min(1)).min(1).max(50),
+  // A crafted form could repeat a key; duplicates are dropped so the board has one column per procedure.
+  procedureKeys: z.array(z.string().min(1)).transform((keys) => [...new Set(keys)]).pipe(z.array(z.string()).min(1).max(50)),
 });
 
 /** Admin: opens a session on the chosen procedures of one document, then shows its board. */
@@ -35,6 +36,7 @@ export async function createSessionAction(_previous: SessionFormState, formData:
 /** Admin: closes an open session and freezes its board. Closing twice changes nothing. */
 export async function closeSessionAction(sessionId: string): Promise<void> {
   await requireAdmin();
+  if (!isSessionId(sessionId)) throw new Error(`closeSessionAction: malformed session id ${JSON.stringify(sessionId)}`);
   await closeTrainingSession(sessionId);
   revalidatePath(`/admin/sessions/${sessionId}`);
   revalidatePath("/admin/sessions");

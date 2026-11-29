@@ -504,7 +504,6 @@ export const en: Dict = {
   },
   /** Live training sessions (W7 part 1). */
   sessions: {
-    nav: "Sessions",
     eyebrow: "Live training",
     title: "Live training sessions",
     intro: "Open a session on chosen procedures, share its code with learners, and follow their progress live.",
@@ -514,7 +513,6 @@ export const en: Dict = {
     titlePlaceholder: "Al Malqa morning team",
     document: "Manual",
     chooseDocument: "Choose a manual",
-    showProcedures: "Show its procedures",
     procedures: "Procedures to include",
     start: "Start the session",
     starting: "Starting the session…",
@@ -533,13 +531,13 @@ export const en: Dict = {
     close: "Close the session",
     closing: "Closing the session…",
     closedNote: "This session is closed. The board is saved as it was when it closed.",
-    back: "← All sessions",
+    back: "All sessions",
     join: {
       title: "Join a session",
       code: "Session code",
       submit: "Join",
       joining: "Joining…",
-      joined: "You joined the session. Its procedures are below.",
+      joined: "You joined the session. It is listed above with its procedures.",
     },
     yourSessions: "Your live sessions",
     errors: {

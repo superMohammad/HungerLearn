@@ -1,5 +1,7 @@
 # W5 · Light UI in the HungerStation colours, and a simpler admin workflow
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "if something need approve you do it … finish everything so nothing left to do"; the agent wrote this line on his instruction)
+
 **Risk tier:** Enhanced. Two stacked PRs in `web/` (and `docs/design-identity.md`); the second is over 400 changed lines. No High-risk paths, no schema, prompt or pipeline change.
 
 ## Problem

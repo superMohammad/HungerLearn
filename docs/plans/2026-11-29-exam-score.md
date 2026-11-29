@@ -43,7 +43,7 @@ this felt like an endless loop. The learner never saw a score, and supervisors s
   - After a failed round it waits on the result screen until the learner chooses to retake (`?retake=1`), or
     has already answered something after the round ended.
 - `masteryState` uses the same function, so the stored state, the badge and the screen always agree.
-- Not touched: `readiness.ts`, `readiness_v`, `hl_readonly` and migrations. The readiness page reads scores
+- Not touched: `readiness.ts`, the text-to-SQL view and its read-only role, and migrations. The readiness page reads scores
   through a new `exam-results.ts`.
 
 ## Verification

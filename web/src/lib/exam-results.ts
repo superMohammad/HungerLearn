@@ -13,7 +13,7 @@ export function scoreKey(learnerId: string, documentId: string, procedureKey: st
 /**
  * Exam results on the current version of every document, by scoreKey: only learner × procedure pairs with at
  * least one finished round. The same rule as the learner's screen and mastery (examRounds over the answerable
- * published exam items). Read-only, through the app connection: readiness_v and hl_readonly are not involved.
+ * published exam items). Read-only, through the app connection: the text-to-SQL view and its role are not involved.
  */
 export async function examScores(filter: { learnerId?: string; role?: Role } = {}): Promise<Map<string, ExamScore>> {
   const db = sql();

@@ -27,15 +27,55 @@ const SYSTEM_ACTOR = "ai:pipeline";
 async function withJob<T>(documentId: string, versionId: string, step: string, work: () => Promise<T>): Promise<T> {
   const [job] = await sql()<{ id: number }[]>`
     INSERT INTO pipeline_jobs (document_id, version_id, step, status) VALUES (${documentId}, ${versionId}, ${step}, 'running') RETURNING id`;
+  return runJob(job.id, work);
+}
+
+/** Runs the work of a started job and records its outcome (done, or failed with the error). */
+async function runJob<T>(jobId: number, work: () => Promise<T>): Promise<T> {
   try {
     const result = await work();
-    await sql()`UPDATE pipeline_jobs SET status = 'done', finished_at = now() WHERE id = ${job.id}`;
+    await sql()`UPDATE pipeline_jobs SET status = 'done', finished_at = now() WHERE id = ${jobId}`;
     return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await sql()`UPDATE pipeline_jobs SET status = 'failed', error = ${message.slice(0, 4000)}, finished_at = now() WHERE id = ${job.id}`;
+    await sql()`UPDATE pipeline_jobs SET status = 'failed', error = ${message.slice(0, 4000)}, finished_at = now() WHERE id = ${jobId}`;
     throw error;
   }
+}
+
+/** A generation job still "running" after this long was left behind by a stopped server and no longer blocks. */
+const STALE_GENERATION_MINUTES = 60;
+
+function generationStep(procedure: Procedure): string {
+  return `generate:${procedure.title}`;
+}
+
+/**
+ * Starts the generation job of one procedure, or returns null when one is already running for it (a
+ * double-click on "Generate training", #39), so one click makes one package. The check and the insert hold
+ * an advisory lock on the job's step (the document page also matches generation jobs by step), so two
+ * simultaneous clicks cannot both pass the check. A job still running after STALE_GENERATION_MINUTES was
+ * left by a stopped server: it is marked failed here, so the page shows the button again.
+ */
+export async function claimGenerationJob(procedureId: string): Promise<number | null> {
+  const procedure = await getProcedure(procedureId);
+  const step = generationStep(procedure);
+  return sql().begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(9002, hashtext(${`${procedure.documentId}/${procedure.versionId}/${step}`}))`;
+    await tx`
+      UPDATE pipeline_jobs SET status = 'failed', finished_at = now(),
+             error = ${`no progress for ${STALE_GENERATION_MINUTES} minutes (the server was probably stopped); generate again`}
+      WHERE document_id = ${procedure.documentId} AND version_id = ${procedure.versionId} AND step = ${step} AND status = 'running'
+        AND started_at <= now() - make_interval(mins => ${STALE_GENERATION_MINUTES})`;
+    const running = await tx<{ id: number }[]>`
+      SELECT id FROM pipeline_jobs
+      WHERE document_id = ${procedure.documentId} AND version_id = ${procedure.versionId} AND step = ${step} AND status = 'running'`;
+    if (running.length > 0) return null;
+    const [job] = await tx<{ id: number }[]>`
+      INSERT INTO pipeline_jobs (document_id, version_id, step, status)
+      VALUES (${procedure.documentId}, ${procedure.versionId}, ${step}, 'running') RETURNING id`;
+    return job.id;
+  });
 }
 
 /** Recorded before the response is sent, so the document page polls from its first render. */
@@ -112,10 +152,19 @@ export async function generatePackageFor(procedureId: string, reviewerFeedback: 
   if (errors.length > 0) throw new Error(`${errors.length} of ${lessons.length} lesson videos failed to queue`, { cause: errors[0] });
 }
 
-/** Background wrapper used by the admin's per-procedure "generate" button. */
-export async function runGeneration(procedureId: string, reviewerFeedback: string): Promise<void> {
-  const procedure = await getProcedure(procedureId);
-  await withJob(procedure.documentId, procedure.versionId, `generate:${procedure.title}`, () => generatePackageFor(procedureId, reviewerFeedback));
+/**
+ * Background wrapper used by the admin's per-procedure "generate" button and by reject-and-regenerate. A
+ * request while that procedure's generation is still running starts nothing (logged) and returns false, so a
+ * double-click cannot make two packages.
+ */
+export async function runGeneration(procedureId: string, reviewerFeedback: string): Promise<boolean> {
+  const jobId = await claimGenerationJob(procedureId);
+  if (jobId === null) {
+    console.warn("generation already running for this procedure; the click is ignored", { procedureId });
+    return false;
+  }
+  await runJob(jobId, () => generatePackageFor(procedureId, reviewerFeedback));
+  return true;
 }
 
 // ---------------------------------------------------------------- stage 6: carry over or regenerate per procedure

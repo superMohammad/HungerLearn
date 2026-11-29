@@ -115,17 +115,31 @@ export async function editQuestion(itemId: string, actor: string, edit: { prompt
   return { ok: true };
 }
 
+/** The newest package (by creation time, then id) of each procedure among these approved items. */
+function newestPackageByProcedure(items: readonly { procedure_key: string; package_id: string; package_created_at: Date }[]): Map<string, string> {
+  const newest = new Map<string, { id: string; at: number }>();
+  for (const i of items) {
+    const at = i.package_created_at.getTime();
+    const best = newest.get(i.procedure_key);
+    if (best === undefined || at > best.at || (at === best.at && i.package_id > best.id)) newest.set(i.procedure_key, { id: i.package_id, at });
+  }
+  return new Map([...newest].map(([key, pkg]) => [key, pkg.id]));
+}
+
 /**
  * Publishes the approved items of a version that the rule still lets publish. An approved item whose flags
- * block publication is held back unless a reviewer recorded an approve_override for it. A procedure that gets
- * a newly published package has its previously published items retired first (status outdated), so learners
- * only ever see one package. Returns how many went live and how many blocked approvals were held back.
+ * block publication is held back unless a reviewer recorded an approve_override for it. Learners only ever
+ * see one package per procedure: when a procedure has approved items from more than one package (e.g. a
+ * double-click on "Generate training", #39), only the newest package goes live and the older approved items
+ * are retired, and a procedure that gets a newly published package has its previously published items retired
+ * first (status outdated). Returns how many went live and how many blocked approvals were held back.
  */
 export async function publishApproved(documentId: string, versionId: string, actor: string): Promise<PublishOutcome> {
   return sql().begin(async (tx) => {
-    const approved = await tx<{ id: string; flags: string[]; procedure_key: string }[]>`
-      SELECT id, flags, procedure_key FROM training_items
-      WHERE document_id = ${documentId} AND version_id = ${versionId} AND status = 'approved'`;
+    const approved = await tx<{ id: string; flags: string[]; procedure_key: string; package_id: string; package_created_at: Date }[]>`
+      SELECT i.id, i.flags, i.procedure_key, i.package_id, p.created_at AS package_created_at
+      FROM training_items i JOIN training_packages p ON p.id = i.package_id
+      WHERE i.document_id = ${documentId} AND i.version_id = ${versionId} AND i.status = 'approved'`;
     // A blocked approval is published only if a reviewer overrode it (an approve_override event exists).
     const blockedIds = approved.filter((i) => !canPublishWithFlags(i.flags)).map((i) => i.id);
     const overrideRows = blockedIds.length === 0 ? [] : await tx<{ id: string }[]>`
@@ -133,7 +147,10 @@ export async function publishApproved(documentId: string, versionId: string, act
       WHERE i.id = ANY(${blockedIds})
         AND EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = i.id AND e.action = 'approve_override')`;
     const overridden = new Set(overrideRows.map((r) => r.id));
-    const publishable = approved.filter((i) => canPublishWithFlags(i.flags) || overridden.has(i.id));
+    const passing = approved.filter((i) => canPublishWithFlags(i.flags) || overridden.has(i.id));
+    const newest = newestPackageByProcedure(passing);
+    const publishable = passing.filter((i) => newest.get(i.procedure_key) === i.package_id);
+    const superseded = passing.filter((i) => newest.get(i.procedure_key) !== i.package_id).map((i) => i.id);
     const publishableIds = publishable.map((i) => i.id);
     const procedures = [...new Set(publishable.map((i) => i.procedure_key))];
     const retired = procedures.length === 0 ? [] : await tx<{ id: string }[]>`
@@ -146,6 +163,13 @@ export async function publishApproved(documentId: string, versionId: string, act
         INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
         VALUES (${row.id}, ${actor}, 'retire', 'published', 'outdated', ${versionId}, 'replaced by a newly approved package')`;
     }
+    const supersededRows = superseded.length === 0 ? [] : await tx<{ id: string }[]>`
+      UPDATE training_items SET status = 'outdated', updated_at = now() WHERE id = ANY(${superseded}) RETURNING id`;
+    for (const row of supersededRows) {
+      await tx`
+        INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
+        VALUES (${row.id}, ${actor}, 'retire', 'approved', 'outdated', ${versionId}, 'a newer approved package of this procedure was published')`;
+    }
     const published = publishableIds.length === 0 ? [] : await tx<{ id: string }[]>`
       UPDATE training_items SET status = 'published', updated_at = now()
       WHERE id = ANY(${publishableIds})
@@ -155,6 +179,6 @@ export async function publishApproved(documentId: string, versionId: string, act
         INSERT INTO item_events (item_id, actor, action, from_status, to_status, version_id, note)
         VALUES (${row.id}, ${actor}, 'publish', 'approved', 'published', ${versionId}, '')`;
     }
-    return { published: published.length, heldBack: approved.length - publishable.length };
+    return { published: published.length, heldBack: approved.length - passing.length };
   });
 }

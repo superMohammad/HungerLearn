@@ -65,6 +65,13 @@ export async function requireAdmin(): Promise<{ actor: string }> {
   return { actor: session.actor };
 }
 
+/** Any signed-in account (admin or learner): for what every account has, such as its own inbox. */
+export async function requireAccount(): Promise<{ accountId: string }> {
+  const session = await getSession();
+  if (session === null) throw new Error("Forbidden: sign in required");
+  return { accountId: session.accountId };
+}
+
 export async function requireLearner(): Promise<{ learnerId: string }> {
   const session = await getSession();
   if (session === null || session.kind !== "learner") throw new Error("Forbidden: learner account required");

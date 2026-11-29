@@ -308,8 +308,10 @@ export async function flagAffectedLearners(documentId: string, procedureKey: str
       RETURNING learner_id`;
     for (const { learner_id: learnerId } of rows) {
       await tx`
-        INSERT INTO notifications (learner_id, document_id, version_id, message)
-        SELECT ${learnerId}, ${documentId}, ${newVersionId}, ${message}
+        INSERT INTO notifications (learner_id, document_id, version_id, message, recipient_account_id, kind, payload)
+        SELECT ${learnerId}, ${documentId}, ${newVersionId}, ${message},
+               (SELECT account_id FROM accounts WHERE learner_id = ${learnerId}), 'procedure_updated',
+               ${tx.json({ document_id: documentId, version_id: newVersionId, procedure_key: procedureKey })}
         WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE learner_id = ${learnerId} AND document_id = ${documentId}
                             AND version_id = ${newVersionId} AND message = ${message})`;
     }

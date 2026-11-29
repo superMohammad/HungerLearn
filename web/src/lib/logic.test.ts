@@ -4,6 +4,7 @@ import { badgesFor, composeQuestion, composeScreen, examRounds, roundJustEnded, 
 import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
+import { inboxLink } from "./inbox-links";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
@@ -582,4 +583,9 @@ test("needsTrainingShown: 20 rows until Show all; showAllHref keeps the chosen f
   assert.equal(needsTrainingShown(rows.slice(0, 3), false).length, 3);
   assert.equal(showAllHref({ role: "courier", branch: "riyadh", learnerId: null }), "/admin/readiness?role=courier&branch=riyadh&all=1");
   assert.equal(showAllHref({ role: null, branch: null, learnerId: "HL-1" }), "/admin/readiness?learner=HL-1&all=1");
+});
+
+test("inboxLink: a procedure update opens its What changed lesson; an old notice without a procedure opens /learn", () => {
+  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "courier pickup", procedureKey: "delay", versionId: "v2" }), "/learn/courier%20pickup/delay?changes=1");
+  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "d", procedureKey: null, versionId: "v2" }), "/learn");
 });

@@ -91,8 +91,10 @@ export class B9Fixtures {
         WHERE document_id = ${s.documentId} AND procedure_key = ${s.changed} AND state IN ('mastered', 'in_progress', 'needs_refresh')
         RETURNING learner_id`;
       for (const { learner_id: learnerId } of flagged) {
-        await tx`INSERT INTO notifications (learner_id, document_id, version_id, message)
-                 VALUES (${learnerId}, ${s.documentId}, 'v2', ${spec.procedureTitle})`;
+        await tx`INSERT INTO notifications (learner_id, document_id, version_id, message, recipient_account_id, kind, payload)
+                 VALUES (${learnerId}, ${s.documentId}, 'v2', ${spec.procedureTitle},
+                         (SELECT account_id FROM accounts WHERE learner_id = ${learnerId}), 'procedure_updated',
+                         ${tx.json({ document_id: s.documentId, version_id: "v2", procedure_key: s.changed })})`;
       }
     });
   }

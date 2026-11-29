@@ -8,7 +8,7 @@ const SRC = path.resolve(import.meta.dirname, "..");
 
 /** Server actions anyone may call: they create or end the session themselves. */
 const PUBLIC_ACTIONS: ReadonlySet<string> = new Set(["signInAction", "signUpAction", "signOut"]);
-const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Learner)\(\);/;
+const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Learner|Account)\(\);/;
 
 type ExportedAction = { file: string; name: string; firstStatement: string };
 
@@ -46,7 +46,7 @@ test("every server action re-checks the session as its first statement", () => {
   assert.deepEqual(
     unguarded.map((a) => `${a.file}: ${a.name}`),
     [],
-    "Start each server action with `await requireAdmin()` or `await requireLearner()` (src/lib/session.ts). " +
+    "Start each server action with `await requireAdmin()`, `await requireLearner()` or `await requireAccount()` (src/lib/session.ts). " +
       "Only sign-in, sign-up and sign-out may skip it (PUBLIC_ACTIONS).",
   );
 });

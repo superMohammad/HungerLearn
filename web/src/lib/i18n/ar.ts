@@ -698,4 +698,17 @@ export const ar = {
       answer: "الإجابة",
     },
   },
+  inbox: {
+    eyebrow: "الإشعارات",
+    title: "صندوق الوارد",
+    intro: "ما يخصّك من تحديثات التدريب، الأحدث أولاً.",
+    empty: "لا توجد إشعارات بعد.",
+    markAllRead: "تعليم الكل كمقروء",
+    unread: "جديد",
+    loading: "نحمّل الإشعارات…",
+    bellAria: (n: number) => (n === 0 ? "صندوق الوارد" : `صندوق الوارد، ${n} غير مقروء`),
+    open: "افتح",
+    procedureUpdated: (title: string) => `تحدّث إجراء «${title}»: راجع ما تغيّر ثم أعد الاختبار.`,
+    documentUpdated: (title: string) => `تحدّث دليل «${title}»: راجع الإجراءات التي تحتاج إعادة تدريب.`,
+  },
 };

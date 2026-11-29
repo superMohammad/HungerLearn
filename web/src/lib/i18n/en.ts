@@ -692,4 +692,17 @@ export const en: Dict = {
       answer: "Answer",
     },
   },
+  inbox: {
+    eyebrow: "Notifications",
+    title: "Inbox",
+    intro: "Training updates for you, newest first.",
+    empty: "No notifications yet.",
+    markAllRead: "Mark all as read",
+    unread: "New",
+    loading: "Loading notifications…",
+    bellAria: (n: number) => (n === 0 ? "Inbox" : `Inbox, ${n} unread`),
+    open: "Open",
+    procedureUpdated: (title: string) => `"${title}" was updated: review what changed, then retake the exam.`,
+    documentUpdated: (title: string) => `The manual "${title}" was updated: review the procedures that need a refresher.`,
+  },
 };

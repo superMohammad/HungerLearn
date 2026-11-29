@@ -472,7 +472,19 @@ test.describe("F05 badges: one per mastered procedure, rechecked after an update
       expect(await badgeTotal(page)).toBe(before - 1);
       await shot(page, `2-after-update-${c.lang}`);
 
-      await page.goto(s.changedPath);
+      // F12 inbox: the update reaches the learner's inbox; the message opens "What changed"; mark all as read clears the bell.
+      await expect(page.getByTestId("inbox-unread").filter({ visible: true })).toBeVisible();
+      await page.getByTestId("inbox-bell").filter({ visible: true }).click();
+      await expect(page).toHaveURL(/\/inbox$/);
+      const message = page.getByTestId("inbox-list").locator(`a[href$="/${s.changed}?changes=1"]`);
+      await expect(message).toHaveCount(1);
+      const inboxShots = process.env.VERIFY_DIR;
+      if (inboxShots !== undefined) await page.screenshot({ path: path.join(inboxShots, `F12-inbox-${c.lang}.png`), fullPage: true });
+      // A click before the page has hydrated can be lost in dev mode; click again until the count is gone.
+      await page.getByRole("button", { name: t.inbox.markAllRead }).click();
+      // Next keeps the previous page (and its header) hidden in the DOM for back/forward: count the visible bell only.
+      await expect(page.getByTestId("inbox-unread").filter({ visible: true })).toHaveCount(0);
+      await message.click();
       await page.getByRole("link", { name: t.learn.changes.continueToLesson }).click();
       await page.getByRole("link", { name: t.screen.startTraining }).click();
       await answerMcq(page, c.spec.right, t.screen.sure); // practice

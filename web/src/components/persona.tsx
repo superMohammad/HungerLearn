@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { signOut } from "@/app/actions";
 import { nameFor } from "@/lib/names";
 import { getDict, getLang } from "@/lib/i18n-server";
+import { unreadCount } from "@/lib/inbox";
 import { getLearner } from "@/lib/repo";
 import { getSession } from "@/lib/session";
 
@@ -27,12 +28,21 @@ export async function AccountMenu() {
       </div>
     );
   }
-  const subtitle = session.kind === "admin" ? t.common.admin : t.labels.roleShort[(await getLearner(session.learnerId)).role];
+  const [subtitle, unread] = await Promise.all([
+    session.kind === "admin" ? Promise.resolve(t.common.admin) : getLearner(session.learnerId).then((l) => t.labels.roleShort[l.role]),
+    unreadCount(session.accountId),
+  ]);
   return (
     <div className={`flex items-center gap-4 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
       <Link href={session.kind === "admin" ? "/admin" : "/learn"} className={`hidden leading-tight sm:block ${lang === "ar" ? "text-start" : "text-end"}`}>
         <span className="block text-sm font-semibold" dir="auto">{nameFor(session.displayName, lang)}</span>
         <span className="block text-xs text-ink-soft">{subtitle}</span>
+      </Link>
+      <Link href="/inbox" aria-label={t.inbox.bellAria(unread)} className="relative inline-flex size-11 items-center justify-center rounded-full border border-line hover:bg-surface-2" data-testid="inbox-bell">
+        <BellIcon />
+        {unread > 0 ? (
+          <span className="num absolute -top-1 -end-1 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-on-accent" data-testid="inbox-unread">{unread}</span>
+        ) : null}
       </Link>
       <form action={signOut}>
         <button type="submit" className="min-h-11 cursor-pointer rounded-full border border-line px-4 text-sm hover:bg-surface-2">
@@ -40,5 +50,14 @@ export async function AccountMenu() {
         </button>
       </form>
     </div>
+  );
+}
+
+function BellIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </svg>
   );
 }

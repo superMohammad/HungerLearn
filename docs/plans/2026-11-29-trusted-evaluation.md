@@ -65,6 +65,24 @@ Post-demo feedback (2026-11-28): "evaluation more trusted". What the v3 run (65 
 - **Eval delta on `dev/`:** `pnpm eval:generation` before and after PR 1 on one dev original, run locally with gemma4. `publishable_with_failed_check` should be 0 after. The judge eval reports its first numbers in PR 2.
 - Fresh-context `reviewer` pass with all must-fix findings resolved.
 
+## Judge eval: first numbers (PR 2)
+
+`pnpm eval:generation --judge` on six dev v1 originals (3 AR, 3 EN), run 2026-11-29 with local `gemma4:latest`. The judge is the generator's model (`judge_independent: false`), because no second model was configured. "Positive" means unsupported.
+
+| Cases | Total | Caught (TP) | Missed (FN) | False alarm (FP) | Precision | Recall | Accuracy |
+|---|---|---|---|---|---|---|---|
+| All | 109 | 45 | 2 | 0 | 100 % | 95.7 % | 98.2 % |
+| Gold quotes (supported) | 62 | – | – | 0 | – | – | 100 % |
+| Number swap | 7 | 6 | 1 | 0 | 100 % | 85.7 % | 85.7 % |
+| Negation | 13 | 12 | 1 | 0 | 100 % | 92.3 % | 92.3 % |
+| Actor swap | 27 | 27 | 0 | 0 | 100 % | 100 % | 100 % |
+| Arabic | 52 | 20 | 1 | 0 | 100 % | 95.2 % | 98.1 % |
+| English | 57 | 25 | 1 | 0 | 100 % | 96.2 % | 98.2 % |
+
+- **Reading:** the judge rarely flags a true quote, and misses about 1 in 20 planted errors. The misses are on numbers and negations, which is where the deterministic gates of PR 1 help: `number_not_in_source` and the quote check.
+- **Caveat:** the sample is small (7 number cases), so these are a baseline, not a guarantee.
+- **Next:** set `LLM_JUDGE_MODEL` to a second model and re-run, to measure independence.
+
 ## Rollback
 
 Revert the PRs. No schema change. `approve_override` rows stay in `item_events` as history.

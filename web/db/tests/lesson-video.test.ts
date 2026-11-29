@@ -13,6 +13,7 @@ import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { sql } from "@/lib/db";
 import { copyLessonVideo, queueLessonVideo } from "@/lib/media";
+import { listInbox } from "@/lib/inbox";
 import { getLessonVideo } from "@/lib/repo";
 import type { HlDocument, LessonPayload, LessonVideo, Shot } from "@/lib/types";
 import { appEnv, runScript, testAdminUrl, withDatabase } from "./helpers";
@@ -70,7 +71,15 @@ before(async () => {
   db = postgres(testUrl, { max: 2, onnotice: () => undefined });
   fakeMediaDir = await mkdtemp(path.join(tmpdir(), "hl-fake-media-"));
   await mkdir(path.join(fakeMediaDir, "clips"));
-  await writeFile(path.join(fakeMediaDir, "clips", "library.json"), JSON.stringify({ clips: [] }));
+  // One clip in the library that was never filmed (no file), so a lesson using it waits for it.
+  await writeFile(path.join(fakeMediaDir, "clips", "library.json"), JSON.stringify({
+    clips: [
+      { clip_id: "pickup-counter", file: "pickup-counter.mp4", orientation: "portrait", seconds: 4, tags: ["courier"] },
+      { clip_id: "branch-door", file: "branch-door.mp4", orientation: "portrait", seconds: 4, tags: ["courier"] },
+    ],
+  }));
+  // A filmed clip: its file exists, so a lesson using it renders.
+  await writeFile(path.join(fakeMediaDir, "clips", "branch-door.mp4"), "");
   await writeFile(path.join(fakeMediaDir, "render"), FAKE_RENDER);
   Object.assign(process.env, appEnv(testUrl, "postgresql://unused@127.0.0.1:1/unused", 1), {
     MEDIA_DIR: fakeMediaDir,
@@ -118,7 +127,7 @@ const shot = (n: number): Shot => ({
 async function settledVideo(itemId: string): Promise<LessonVideo> {
   for (let i = 0; i < 100; i += 1) {
     const video = await getLessonVideo(itemId);
-    if (video !== null && (video.status === "ready" || video.status === "failed")) return video;
+    if (video !== null && (video.status === "ready" || video.status === "failed" || video.status === "waiting")) return video;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`lesson video ${itemId} did not finish rendering within 10 s`);
@@ -131,7 +140,7 @@ test("renderNow stores the generated shots hlmedia reports; the review page read
   const lesson: LessonPayload = {
     title: "تأخر التجهيز",
     key_points: [{ text: "بلّغ", stable_id: "CW-02", quote: "بلّغ مسؤول التوزيع" }],
-    video: { total_seconds: 12, structure: "steps", shots: [shot(0), shot(1), shot(2)] },
+    video: { total_seconds: 12, structure: "steps", shots: [{ ...shot(0), clip_id: "branch-door" }, shot(1), shot(2)] },
   };
   await queueLessonVideo(from, doc, lesson);
   const rendered = await settledVideo(from);
@@ -141,4 +150,41 @@ test("renderNow stores the generated shots hlmedia reports; the review page read
   const copied = await getLessonVideo(to);
   assert.deepEqual({ status: copied?.status, videoPath: copied?.videoPath, generatedShots: copied?.generatedShots },
     { status: "ready", videoPath: rendered.videoPath, generatedShots: [1] });
+});
+
+test("a clip not filmed yet makes the video wait (not fail); admins get one inbox message per document version", async () => {
+  const t = testDb();
+  const [boss] = await t<{ account_id: string }[]>`
+    INSERT INTO accounts (email, password_hash, display_name, kind) VALUES ('boss@video.test', 'x', 'Boss', 'admin') RETURNING account_id`;
+  const doc: HlDocument = { documentId: DOC, title: "انتظار الاستلام", role: "courier", partnerType: null, language: "ar", currentVersionId: VERSION };
+  const needsClip: LessonPayload = {
+    title: "تأخر التجهيز",
+    key_points: [{ text: "بلّغ", stable_id: "CW-02", quote: "بلّغ مسؤول التوزيع" }],
+    video: { total_seconds: 8, structure: "steps", shots: [{ ...shot(0), clip_id: "pickup-counter" }, shot(1)] },
+  };
+  const slidesOnly: LessonPayload = { ...needsClip, video: { total_seconds: 8, structure: "steps", shots: [shot(0), shot(1)] } };
+  const a = await lessonItem("waits-clip");
+  const b = await lessonItem("waits-visuals");
+  await queueLessonVideo(a, doc, needsClip);
+  await queueLessonVideo(b, doc, slidesOnly);
+  const va = await settledVideo(a);
+  const vb = await settledVideo(b);
+  assert.deepEqual({ status: va.status, reason: va.waitReason, missing: va.missingClips, error: va.error },
+    { status: "waiting", reason: "clips_missing", missing: ["pickup-counter.mp4"], error: "" });
+  assert.deepEqual({ status: vb.status, reason: vb.waitReason, missing: vb.missingClips }, { status: "waiting", reason: "no_visuals", missing: [] });
+
+  const inbox = await listInbox(boss.account_id);
+  assert.equal(inbox.length, 1, "one message for the document version, however many lessons wait");
+  assert.deepEqual(inbox[0].payload, { kind: "videos_waiting", documentId: DOC, versionId: VERSION });
+  assert.equal(inbox[0].waitingVideos, 2);
+});
+
+test("migration 012 turns an old 'waiting for clips' failure into a waiting video with its clip list", async () => {
+  const itemId = await lessonItem("old-clip-failure");
+  await testDb()`INSERT INTO lesson_videos (item_id, status, error)
+                 VALUES (${itemId}, 'failed', 'بانتظار المقاطع في media/clips (انظر CLIP-REQUESTS.md): a.mp4، b.mp4')`;
+  runMigrate();
+  const v = await getLessonVideo(itemId);
+  assert.deepEqual({ status: v?.status, reason: v?.waitReason, missing: v?.missingClips, error: v?.error },
+    { status: "waiting", reason: "clips_missing", missing: ["a.mp4", "b.mp4"], error: "" });
 });

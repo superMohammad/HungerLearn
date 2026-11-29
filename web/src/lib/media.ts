@@ -7,7 +7,9 @@ import { z } from "zod";
 import { sql } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import { loadClipLibrary } from "@/lib/generation";
+import { notifyAdminsVideosWaiting } from "@/lib/inbox";
 import { renderTimeoutMs } from "@/lib/render-timeout";
+import { videoWait } from "@/lib/video-waiting";
 import type { HlDocument, LessonPayload } from "@/lib/types";
 
 const run = promisify(execFile);
@@ -74,13 +76,15 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
   const workDir = path.join(env.mediaOutDir, itemId);
   try {
     await mkdir(workDir, { recursive: true });
-    // With HLMEDIA_VISUALS on, hlmedia fills a missing clip with a generated shot instead.
+    // With HLMEDIA_VISUALS on, hlmedia fills a missing clip with a generated shot instead (videoWait returns null).
     const missing = env.mediaVisuals === "off" ? await missingClips(lesson, doc) : [];
-    if (missing.length > 0) {
+    const wait = videoWait((lesson.video?.shots ?? []).map((s) => s.clip_id), missing, env.mediaVisuals);
+    if (wait !== null) {
       await sql()`
-        UPDATE lesson_videos SET status = 'failed', updated_at = now(),
-               error = ${`بانتظار المقاطع في media/clips (انظر CLIP-REQUESTS.md): ${missing.join("، ")}`}
+        UPDATE lesson_videos SET status = 'waiting', wait_reason = ${wait.reason}, missing_clips = ${wait.missingClips}::text[],
+               error = '', updated_at = now()
         WHERE item_id = ${itemId}`;
+      await notifyAdminsVideosWaiting(itemId);
       return;
     }
     const specPath = path.join(workDir, "spec.json");
@@ -97,13 +101,13 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
     const result = RenderResultSchema.parse(JSON.parse(await readFile(resultPath, "utf8")));
     await sql()`
       UPDATE lesson_videos SET status = 'ready', video_path = ${result.video}, error = '', generated_shots = ${result.generated_shots}::int[],
-             updated_at = now()
+             wait_reason = NULL, missing_clips = '{}', updated_at = now()
       WHERE item_id = ${itemId}`;
   } catch (error) {
     const stderr = typeof error === "object" && error !== null && "stderr" in error ? String(error.stderr) : "";
     const message = `${error instanceof Error ? error.message : String(error)} ${stderr.slice(-1200)}`;
     console.error("lesson video render failed", { itemId, documentId: doc.documentId, error: message });
-    await sql()`UPDATE lesson_videos SET status = 'failed', error = ${message}, updated_at = now() WHERE item_id = ${itemId}`;
+    await sql()`UPDATE lesson_videos SET status = 'failed', error = ${message}, wait_reason = NULL, missing_clips = '{}', updated_at = now() WHERE item_id = ${itemId}`;
   }
 }
 
@@ -117,14 +121,14 @@ export async function queueLessonVideo(itemId: string, doc: HlDocument, lesson: 
   if (lesson.video === null) return;
   await sql()`
     INSERT INTO lesson_videos (item_id, status) VALUES (${itemId}, 'queued')
-    ON CONFLICT (item_id) DO UPDATE SET status = 'queued', error = '', generated_shots = '{}', updated_at = now()`;
+    ON CONFLICT (item_id) DO UPDATE SET status = 'queued', error = '', generated_shots = '{}', wait_reason = NULL, missing_clips = '{}', updated_at = now()`;
   enqueue(() => renderNow(itemId, doc, lesson));
 }
 
 /** Reuses an existing rendered video for a lesson carried over unchanged to a new version. */
 export async function copyLessonVideo(fromItemId: string, toItemId: string): Promise<void> {
   await sql()`
-    INSERT INTO lesson_videos (item_id, status, video_path, error, generated_shots)
-    SELECT ${toItemId}, status, video_path, error, generated_shots FROM lesson_videos WHERE item_id = ${fromItemId}
+    INSERT INTO lesson_videos (item_id, status, video_path, error, generated_shots, wait_reason, missing_clips)
+    SELECT ${toItemId}, status, video_path, error, generated_shots, wait_reason, missing_clips FROM lesson_videos WHERE item_id = ${fromItemId}
     ON CONFLICT (item_id) DO NOTHING`;
 }

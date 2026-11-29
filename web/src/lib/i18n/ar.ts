@@ -101,7 +101,7 @@ export const ar = {
     partnerType: { restaurant: "مطعم", cafe: "مقهى" },
     language: { ar: "العربية", en: "English" },
     job: { running: "يعمل", done: "اكتمل", failed: "فشل" },
-    video: { queued: "في الانتظار", rendering: "قيد الإنتاج", ready: "جاهز", failed: "فشل" },
+    video: { queued: "في الانتظار", rendering: "قيد الإنتاج", ready: "جاهز", failed: "فشل", waiting: "لم يُصنع بعد" },
   },
   /** docproc change reasons ("numbers: 15 -> 10", "wording changed", ...). */
   reasons: {
@@ -416,6 +416,8 @@ export const ar = {
       noVideo: "لا يوجد",
       rendering: "نُنتج الفيديو…",
       rerender: "إعادة إنتاج الفيديو",
+      waitingClips: (clips: string) => `بانتظار المقاطع المصوّرة: ${clips}. أضفها إلى media/clips (انظر CLIP-REQUESTS.md) ثم أعد إنتاج الفيديو. حتى ذلك الحين يقرأ المتدرب الدرس بلا فيديو.`,
+      waitingVisuals: "لا يوجد مقطع مصوّر لهذا الدرس، والمرئيات البديلة متوقفة (HLMEDIA_VISUALS=off). صوّر مقطعاً أو فعّل المرئيات البديلة ثم أعد إنتاج الفيديو. حتى ذلك الحين يقرأ المتدرب الدرس بلا فيديو.",
       rerendering: "جارٍ الطلب…",
       videoQueued: "أُضيف الفيديو إلى قائمة الإنتاج.",
       shot: "لقطة",
@@ -709,6 +711,8 @@ export const ar = {
     bellAria: (n: number) => (n === 0 ? "صندوق الوارد" : `صندوق الوارد، ${n} غير مقروء`),
     open: "افتح",
     procedureUpdated: (title: string) => `تحدّث إجراء «${title}»: راجع ما تغيّر ثم أعد الاختبار.`,
+    videosWaiting: (title: string, n: number) =>
+      n === 0 ? `صارت فيديوهات دليل «${title}» جاهزة.` : `فيديوهات لم تُصنع بعد في دليل «${title}»: ${n}. افتح المراجعة لترى ما ينقص كل درس.`,
     documentUpdated: (title: string) => `تحدّث دليل «${title}»: راجع الإجراءات التي تحتاج إعادة تدريب.`,
   },
 };

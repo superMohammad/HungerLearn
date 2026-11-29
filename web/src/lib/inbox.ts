@@ -15,6 +15,8 @@ export type InboxMessage = {
   documentLanguage: Language | null;
   procedureTitle: string | null;
   procedureTitleTranslation: string | null;
+  /** videos_waiting: lesson videos of that document version still waiting now (0 once they are made). */
+  waitingVideos: number;
 };
 
 const ProcedureUpdatedSchema = z.object({
@@ -23,16 +25,27 @@ const ProcedureUpdatedSchema = z.object({
   procedure_key: z.string().min(1).nullable(),
 });
 
+const VideosWaitingSchema = z.object({ document_id: z.string().min(1), version_id: z.string().min(1) });
+
 function parsePayload(id: number, kind: string, payload: unknown): InboxPayload {
-  if (kind !== "procedure_updated") throw new Error(`Inbox message ${id} has an unknown kind "${kind}"`);
-  const p = ProcedureUpdatedSchema.parse(payload);
-  return { kind, documentId: p.document_id, procedureKey: p.procedure_key, versionId: p.version_id };
+  if (kind === "procedure_updated") {
+    const p = ProcedureUpdatedSchema.parse(payload);
+    return { kind, documentId: p.document_id, procedureKey: p.procedure_key, versionId: p.version_id };
+  }
+  if (kind === "videos_waiting") {
+    const p = VideosWaitingSchema.parse(payload);
+    return { kind, documentId: p.document_id, versionId: p.version_id };
+  }
+  throw new Error(`Inbox message ${id} has an unknown kind "${kind}"`);
 }
 
 /** The account's messages, newest first. Only this account's rows are ever read. */
 export async function listInbox(accountId: string): Promise<InboxMessage[]> {
-  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null }[]>`
-    SELECT n.id, n.created_at, n.read_at, n.kind, n.payload, d.title AS document_title, d.language AS document_language, p.title AS procedure_title, p.title_translation
+  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null; waiting_videos: number }[]>`
+    SELECT n.id, n.created_at, n.read_at, n.kind, n.payload, d.title AS document_title, d.language AS document_language, p.title AS procedure_title, p.title_translation,
+           (SELECT count(*)::int FROM lesson_videos v JOIN training_items i ON i.id = v.item_id
+            WHERE n.kind = 'videos_waiting' AND v.status = 'waiting'
+              AND i.document_id = n.payload->>'document_id' AND i.version_id = n.payload->>'version_id') AS waiting_videos
     FROM notifications n
     LEFT JOIN hl_documents d ON d.document_id = n.payload->>'document_id'
     LEFT JOIN procedures p ON p.document_id = n.payload->>'document_id' AND p.version_id = n.payload->>'version_id'
@@ -44,6 +57,7 @@ export async function listInbox(accountId: string): Promise<InboxMessage[]> {
     return {
       id, createdAt: r.created_at, read: r.read_at !== null, payload: parsePayload(id, r.kind, r.payload),
       documentTitle: r.document_title, documentLanguage: r.document_language, procedureTitle: r.procedure_title, procedureTitleTranslation: r.title_translation,
+      waitingVideos: r.waiting_videos,
     };
   });
 }
@@ -59,4 +73,18 @@ export async function markAllRead(accountId: string): Promise<number> {
   const rows = await sql()`
     UPDATE notifications SET read_at = now() WHERE recipient_account_id = ${accountId} AND read_at IS NULL RETURNING id`;
   return rows.length;
+}
+
+/**
+ * A lesson video is waiting (media.ts renderNow): every admin gets one message per document version, however many of
+ * its lessons wait; the inbox counts them when it is read. Re-running for the same version adds nothing.
+ */
+export async function notifyAdminsVideosWaiting(itemId: string): Promise<void> {
+  await sql()`
+    INSERT INTO notifications (recipient_account_id, kind, payload)
+    SELECT a.account_id, 'videos_waiting', jsonb_build_object('document_id', i.document_id, 'version_id', i.version_id)
+    FROM training_items i CROSS JOIN accounts a
+    WHERE i.id = ${itemId} AND a.kind = 'admin'
+      AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.recipient_account_id = a.account_id AND n.kind = 'videos_waiting'
+                        AND n.payload->>'document_id' = i.document_id AND n.payload->>'version_id' = i.version_id)`;
 }

@@ -9,10 +9,14 @@ export type ProcedureUpdated = {
   versionId: string;
 };
 
-export type InboxPayload = ProcedureUpdated;
+/** Lesson videos of a document version that cannot be made yet (admins); the page lists what each waits for. */
+export type VideosWaiting = { kind: "videos_waiting"; documentId: string; versionId: string };
 
-/** Where a message leads: the changed procedure's "What changed" lesson, or the learner's training list. */
+export type InboxPayload = ProcedureUpdated | VideosWaiting;
+
+/** Where a message leads: a document's review queue, the changed procedure's "What changed" lesson, or /learn. */
 export function inboxLink(message: InboxPayload): string {
+  if (message.kind === "videos_waiting") return `/admin/review?doc=${encodeURIComponent(message.documentId)}`;
   if (message.procedureKey === null) return "/learn";
   return `/learn/${encodeURIComponent(message.documentId)}/${encodeURIComponent(message.procedureKey)}?changes=1`;
 }

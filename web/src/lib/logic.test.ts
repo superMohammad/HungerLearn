@@ -5,6 +5,7 @@ import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { inboxLink } from "./inbox-links";
+import { videoWait } from "./video-waiting";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
@@ -588,4 +589,12 @@ test("needsTrainingShown: 20 rows until Show all; showAllHref keeps the chosen f
 test("inboxLink: a procedure update opens its What changed lesson; an old notice without a procedure opens /learn", () => {
   assert.equal(inboxLink({ kind: "procedure_updated", documentId: "courier pickup", procedureKey: "delay", versionId: "v2" }), "/learn/courier%20pickup/delay?changes=1");
   assert.equal(inboxLink({ kind: "procedure_updated", documentId: "d", procedureKey: null, versionId: "v2" }), "/learn");
+});
+
+test("videoWait: missing clips or slides-only lessons wait while stand-in visuals are off; nothing waits when they are on", () => {
+  assert.deepEqual(videoWait(["c1", null], ["c1.mp4"], "off"), { reason: "clips_missing", missingClips: ["c1.mp4"] });
+  assert.deepEqual(videoWait([null, null], [], "off"), { reason: "no_visuals", missingClips: [] });
+  assert.equal(videoWait(["c1", null], [], "off"), null, "a filmed clip plus slides renders");
+  assert.equal(videoWait(["c1"], ["c1.mp4"], "image"), null);
+  assert.equal(videoWait([null], [], "video"), null);
 });

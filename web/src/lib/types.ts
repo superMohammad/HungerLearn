@@ -166,7 +166,9 @@ export type Learner = {
   device: "phone" | "laptop" | "tablet";
 };
 
-export type VideoStatus = "queued" | "rendering" | "ready" | "failed";
+export type VideoStatus = "queued" | "rendering" | "ready" | "failed" | "waiting";
+/** Why a lesson video is not made yet: filmed clips it needs are missing, or it has no visuals at all. */
+export type VideoWaitReason = "clips_missing" | "no_visuals";
 export type LessonVideo = {
   itemId: string;
   status: VideoStatus;
@@ -175,6 +177,10 @@ export type LessonVideo = {
   secondsSinceUpdate: number;
   /** Shot indexes whose visual a hosted API made because the library clip is not filmed yet. */
   generatedShots: number[];
+  /** Set exactly when status is "waiting": what the video waits for (video-waiting.ts). */
+  waitReason: VideoWaitReason | null;
+  /** Clip files the video waits for (reason "clips_missing"); empty otherwise. */
+  missingClips: string[];
 };
 
 export const DEVICE_FOR_ROLE: Record<Role, Learner["device"]> = { courier: "phone", employee: "laptop", partner: "tablet" };

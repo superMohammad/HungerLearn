@@ -97,7 +97,7 @@ export const en: Dict = {
     partnerType: { restaurant: "Restaurant", cafe: "Café" },
     language: { ar: "العربية", en: "English" },
     job: { running: "Running", done: "Done", failed: "Failed" },
-    video: { queued: "Queued", rendering: "Rendering", ready: "Ready", failed: "Failed" },
+    video: { queued: "Queued", rendering: "Rendering", ready: "Ready", failed: "Failed", waiting: "Not made yet" },
   },
   reasons: {
     prefix: {
@@ -410,6 +410,8 @@ export const en: Dict = {
       noVideo: "none",
       rendering: "Making the video…",
       rerender: "Retry the video",
+      waitingClips: (clips: string) => `Waiting for filmed clips: ${clips}. Add them to media/clips (see CLIP-REQUESTS.md), then make the video again. Until then learners read the lesson without a video.`,
+      waitingVisuals: "No filmed clip covers this lesson and stand-in visuals are off (HLMEDIA_VISUALS=off). Film a clip or turn stand-in visuals on, then make the video again. Until then learners read the lesson without a video.",
       rerendering: "Requesting…",
       videoQueued: "Video added to the render queue.",
       shot: "Shot",
@@ -703,6 +705,8 @@ export const en: Dict = {
     bellAria: (n: number) => (n === 0 ? "Inbox" : `Inbox, ${n} unread`),
     open: "Open",
     procedureUpdated: (title: string) => `"${title}" was updated: review what changed, then retake the exam.`,
+    videosWaiting: (title: string, n: number) =>
+      n === 0 ? `The videos of "${title}" are all made now.` : `${n} lesson video${n === 1 ? "" : "s"} of "${title}" not made yet. Open the review to see what each one is waiting for.`,
     documentUpdated: (title: string) => `The manual "${title}" was updated: review the procedures that need a refresher.`,
   },
 };

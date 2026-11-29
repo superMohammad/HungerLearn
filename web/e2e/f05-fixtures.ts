@@ -16,7 +16,7 @@ export const PREFIX = "e2e-f05-";
 const VERSION = "v1";
 const PROC = "proc-1";
 
-export type Fixture = { role: Role; documentId: string; procedureKey: string };
+export type Fixture = { role: Role; documentId: string; procedureKey: string; lessonItemId: string };
 
 type Question = { kind: "practice" | "exam"; payload: QuestionPayload };
 
@@ -152,6 +152,7 @@ export async function createFixtures(): Promise<Fixtures> {
           RETURNING id`;
         created.packageIds.push(pkg.id);
         const items = [{ kind: "lesson" as const, payload: LESSON as unknown }, ...QUESTIONS[role]];
+        let lessonItemId = "";
         for (const [ordinal, item] of items.entries()) {
           const [row] = await tx<{ id: string }[]>`
             INSERT INTO training_items (package_id, document_id, version_id, procedure_key, role, kind, ordinal, stable_id, quote, payload, status)
@@ -161,11 +162,18 @@ export async function createFixtures(): Promise<Fixtures> {
           // The courier lesson has a "ready" video so the phone layout can show it. No MP4 is rendered
           // on CI or teammate machines (GPU owner only): the path is inside MEDIA_OUT_DIR but the file does not
           // exist, so /api/media answers with a missing-file error and playback is not verified here.
+          if (item.kind === "lesson") lessonItemId = row.id;
           if (item.kind === "lesson" && role === "courier") {
             await tx`INSERT INTO lesson_videos (item_id, status, video_path) VALUES (${row.id}, 'ready', ${path.join(mediaOutDir(), `${documentId}.mp4`)})`;
           }
+          // The partner lesson's video waits for a clip that is not filmed yet (F04 "Not made yet").
+          if (item.kind === "lesson" && role === "partner") {
+            await tx`INSERT INTO lesson_videos (item_id, status, wait_reason, missing_clips)
+                     VALUES (${row.id}, 'waiting', 'clips_missing', ${["packing-seal.mp4"]}::text[])`;
+          }
         }
-        created.byRole[role] = { role, documentId, procedureKey: PROC };
+        if (lessonItemId === "") throw new Error(`F05 fixture for ${role} has no lesson item`);
+        created.byRole[role] = { role, documentId, procedureKey: PROC, lessonItemId };
       }
     });
   } finally {

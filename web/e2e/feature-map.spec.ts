@@ -612,6 +612,29 @@ test.describe("F05 learner flow: timer on a tap, feedback without clause ids, re
   }
 });
 
+test.describe("F04 a lesson video that waits for a clip is \"Not made yet\", never \"Failed\"", () => {
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`the review page shows the waiting video with the clip it needs (${lang})`, async (page) => {
+      if (fixtures === undefined) throw new Error("F04 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      await useLanguage(page, lang);
+      await signIn(page, ADMIN_EMAIL);
+      await expect(page).toHaveURL(/\/admin$/);
+      await page.goto(`/admin/review?item=${fixtures.byRole.partner.lessonItemId}`);
+      const waiting = page.getByTestId("video-waiting");
+      await expect(waiting).toContainText(t.labels.video.waiting);
+      await expect(waiting).toContainText("packing-seal.mp4");
+      await expect(page.getByText(t.labels.video.failed, { exact: true })).toHaveCount(0);
+      const dirOut = process.env.VERIFY_DIR;
+      if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F04-video-waiting-${lang}.png`), fullPage: true });
+    });
+  }
+});
+
 test.describe("F09 live training session: open, join with the code, live board, close", () => {
   test.describe.configure({ mode: "serial" });
   let fixtures: Fixtures | undefined;

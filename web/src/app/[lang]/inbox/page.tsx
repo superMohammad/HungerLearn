@@ -12,6 +12,7 @@ import { inboxLink } from "@/lib/inbox-links";
 import { getSession } from "@/lib/session";
 
 function messageText(m: InboxMessage, t: Dict): string {
+  if (m.payload.kind === "videos_waiting") return t.inbox.videosWaiting(m.documentTitle ?? m.payload.documentId, m.waitingVideos);
   if (m.procedureTitle !== null) return t.inbox.procedureUpdated(m.procedureTitle);
   return t.inbox.documentUpdated(m.documentTitle ?? m.payload.documentId);
 }

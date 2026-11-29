@@ -18,6 +18,7 @@ import {
   type TrainingItem,
   type TrainingPackage,
   type VideoStatus,
+  type VideoWaitReason,
 } from "@/lib/types";
 import { parseItemEvent, type ItemEvent, type ItemEventRow } from "@/lib/item-events";
 
@@ -241,12 +242,12 @@ export async function listItemEvents(itemId: string): Promise<ItemEvent[]> {
 // ---------------------------------------------------------------- videos
 
 export async function getLessonVideo(itemId: string): Promise<LessonVideo | null> {
-  const rows = await sql()<{ item_id: string; status: VideoStatus; video_path: string | null; error: string; age: number; generated_shots: number[] }[]>`
-    SELECT item_id, status, video_path, error, extract(epoch FROM now() - updated_at)::float8 AS age, generated_shots
+  const rows = await sql()<{ item_id: string; status: VideoStatus; video_path: string | null; error: string; age: number; generated_shots: number[]; wait_reason: VideoWaitReason | null; missing_clips: string[] }[]>`
+    SELECT item_id, status, video_path, error, extract(epoch FROM now() - updated_at)::float8 AS age, generated_shots, wait_reason, missing_clips
     FROM lesson_videos WHERE item_id = ${itemId}`;
   if (rows.length === 0) return null;
   const r = rows[0];
-  return { itemId: r.item_id, status: r.status, videoPath: r.video_path, error: r.error, secondsSinceUpdate: r.age, generatedShots: r.generated_shots };
+  return { itemId: r.item_id, status: r.status, videoPath: r.video_path, error: r.error, secondsSinceUpdate: r.age, generatedShots: r.generated_shots, waitReason: r.wait_reason, missingClips: r.missing_clips };
 }
 
 // ---------------------------------------------------------------- learners

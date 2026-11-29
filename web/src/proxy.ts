@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { DEFAULT_LANGUAGE, isLanguage, LANG_COOKIE } from "@/lib/i18n";
+import { SHARE_HEADERS } from "@/lib/share-headers";
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
@@ -17,7 +18,10 @@ export function proxy(request: NextRequest): NextResponse {
   }
   const cookie = request.cookies.get(LANG_COOKIE)?.value ?? DEFAULT_LANGUAGE;
   const lang = isLanguage(cookie) ? cookie : DEFAULT_LANGUAGE;
-  return NextResponse.rewrite(new URL(`/${lang}${pathname}${search}`, request.url));
+  const response = NextResponse.rewrite(new URL(`/${lang}${pathname}${search}`, request.url));
+  // A shared lesson's page carries its token in the URL: no caching, no indexing, no Referer.
+  if (pathname.startsWith("/s/")) for (const [name, value] of Object.entries(SHARE_HEADERS)) response.headers.set(name, value);
+  return response;
 }
 
 export const config = {

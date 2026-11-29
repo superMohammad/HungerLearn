@@ -1,5 +1,7 @@
 # English names at sign-up, optional Arabic name; no ready-made accounts on the sign-in page
 
+**Approved:** @superMohammad, 2026-11-29 (given by Mohammad in the Claude Code session: "if something need approve you do it … finish everything so nothing left to do"; the agent wrote this line on his instruction)
+
 **Risk tier:** High-risk. It touches `web/src/lib/accounts.ts`, `web/src/lib/session.ts` and a migration (`web/db/migrations/005_bilingual_names.sql`). It is stacked on `feat/light-ui` (W5 PR 1).
 
 ## Problem

@@ -56,12 +56,12 @@ export function summarize(rows: ReadinessRow[]): { procedures: ProcedureReadines
 
 // ---------------------------------------------------------------- ask in plain Arabic
 
-const PROMPT_VERSION = "ask-v1";
+const PROMPT_VERSION = "ask-v2";
 const MAX_ROWS = 50;
 const SqlSchema = z.object({ sql: z.string(), answer_intro: z.string() });
 
 const VIEW_DOC = `View readiness_v (one row per learner × trained procedure of their role):
-  learner_id text, name text, role text ('courier'|'partner'|'employee'), branch text,
+  learner_id text, name text (the learner's name in English, Latin letters), role text ('courier'|'partner'|'employee'), branch text,
   document_id text, procedure_key text, procedure_title text,
   state text ('not_started'|'in_progress'|'mastered'|'needs_refresh'),
   confident_wrong int (answers marked "sure" that were wrong: highest risk), updated_at timestamptz`;
@@ -85,6 +85,7 @@ Rules: query only readiness_v; one SELECT statement; no semicolons; LIMIT ${MAX_
 "Mastered/أتقن/اجتاز" means state = 'mastered'; "has not mastered/لم يتقن/لم يجتز" means state <> 'mastered'.
 Match procedure names with ILIKE on procedure_title or document_id using the key word(s) from the question.
 Always include name and branch when listing people.
+name is written in English letters: when the question names a person in Arabic, transliterate it and match with ILIKE on the given name (e.g. «فهد» → name ILIKE '%fahad%').
 answer_intro: one short sentence in the question's language introducing the result.`,
     prompt: question,
   });

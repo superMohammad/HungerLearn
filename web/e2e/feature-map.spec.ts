@@ -93,6 +93,48 @@ test.describe("F02 sign-in, guards and sign-out", () => {
     await expect(page).toHaveURL(/\/signin$/);
   });
 
+  for (const { lang } of LANGS) {
+  row(`the sign-in page lists no ready-made accounts and never sends the demo password (${lang})`, async (page) => {
+    await useLanguage(page, lang);
+    const response = await page.goto("/signin");
+    const html = (await response?.text()) ?? "";
+    expect(html).not.toContain(demoPassword());
+    expect(html).not.toContain("@hungerlearn.test");
+    await expect(page.locator('input[name="email"]')).toBeVisible();
+  });
+
+  row(`sign-up needs the name in English; an Arabic-only name is refused and the form keeps it (${lang})`, async (page) => {
+    await useLanguage(page, lang);
+    await page.goto("/signup");
+    await page.locator('label:has(input[name="role"][value="courier"])').click();
+    await page.locator('input[name="nameEn"]').fill("فهد العتيبي");
+    await page.locator('select[name="branch"]').selectOption({ index: 1 });
+    await page.locator('input[name="email"]').fill(`verify-${Date.now()}@verify.hungerlearn.test`);
+    await page.locator('input[name="password"]').fill("a-long-enough-password");
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator("#name-en-error")).toHaveText(DICTIONARIES[lang].auth.errors.nameEnglish);
+    await expect(page.locator('input[name="nameEn"]')).toHaveValue("فهد العتيبي");
+    await expect(page).toHaveURL(/\/signup$/);
+  });
+  }
+
+  row("a learner signs up with an English and an Arabic name; each UI language shows its name", async (page) => {
+    await useLanguage(page, "en");
+    await page.goto("/signup");
+    await page.locator('label:has(input[name="role"][value="courier"])').click();
+    await page.locator('input[name="nameEn"]').fill("Verify Learner");
+    await page.locator('input[name="nameAr"]').fill("متعلم التحقق");
+    await page.locator('select[name="branch"]').selectOption({ index: 1 });
+    await page.locator('input[name="email"]').fill(`verify-${Date.now()}@verify.hungerlearn.test`);
+    await page.locator('input[name="password"]').fill("a-long-enough-password");
+    await page.locator('form button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/learn$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Verify Learner");
+    await useLanguage(page, "ar");
+    await page.goto("/learn");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("متعلم التحقق");
+  });
+
   row("anonymous visitors are sent to sign-in", async (page) => {
     for (const path of ["/admin", "/admin/review", "/admin/readiness", "/admin/scoreboard", "/learn"]) {
       await page.goto(path);

@@ -15,8 +15,10 @@ export type InboxMessage = {
   documentLanguage: Language | null;
   procedureTitle: string | null;
   procedureTitleTranslation: string | null;
-  /** videos_waiting: lesson videos of that document version still waiting now (0 once they are made). */
+  /** videos_waiting: live lessons (not rejected or outdated) of that document version whose video still waits. */
   waitingVideos: number;
+  /** videos_waiting: the first of those lessons, which the message opens; null once none waits. */
+  firstWaitingItemId: string | null;
 };
 
 const ProcedureUpdatedSchema = z.object({
@@ -41,12 +43,16 @@ function parsePayload(id: number, kind: string, payload: unknown): InboxPayload 
 
 /** The account's messages, newest first. Only this account's rows are ever read. */
 export async function listInbox(accountId: string): Promise<InboxMessage[]> {
-  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null; waiting_videos: number }[]>`
+  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null; waiting_videos: number; first_waiting_item: string | null }[]>`
     SELECT n.id, n.created_at, n.read_at, n.kind, n.payload, d.title AS document_title, d.language AS document_language, p.title AS procedure_title, p.title_translation,
-           (SELECT count(*)::int FROM lesson_videos v JOIN training_items i ON i.id = v.item_id
-            WHERE n.kind = 'videos_waiting' AND v.status = 'waiting'
-              AND i.document_id = n.payload->>'document_id' AND i.version_id = n.payload->>'version_id') AS waiting_videos
+           w.waiting_videos, w.first_waiting_item
     FROM notifications n
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS waiting_videos, (array_agg(i.id::text ORDER BY i.ordinal, i.id))[1] AS first_waiting_item
+      FROM lesson_videos v JOIN training_items i ON i.id = v.item_id
+      WHERE n.kind = 'videos_waiting' AND v.status = 'waiting' AND i.status NOT IN ('rejected', 'outdated')
+        AND i.document_id = n.payload->>'document_id' AND i.version_id = n.payload->>'version_id'
+    ) w ON true
     LEFT JOIN hl_documents d ON d.document_id = n.payload->>'document_id'
     LEFT JOIN procedures p ON p.document_id = n.payload->>'document_id' AND p.version_id = n.payload->>'version_id'
                           AND p.procedure_key = n.payload->>'procedure_key'
@@ -57,7 +63,7 @@ export async function listInbox(accountId: string): Promise<InboxMessage[]> {
     return {
       id, createdAt: r.created_at, read: r.read_at !== null, payload: parsePayload(id, r.kind, r.payload),
       documentTitle: r.document_title, documentLanguage: r.document_language, procedureTitle: r.procedure_title, procedureTitleTranslation: r.title_translation,
-      waitingVideos: r.waiting_videos,
+      waitingVideos: r.waiting_videos, firstWaitingItemId: r.first_waiting_item,
     };
   });
 }

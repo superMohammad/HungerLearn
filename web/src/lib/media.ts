@@ -72,6 +72,18 @@ async function missingClips(lesson: LessonPayload, doc: HlDocument): Promise<str
 }
 
 async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload): Promise<void> {
+  if (!(await renderOrWait(itemId, doc, lesson))) return;
+  // Outside the render's error handling: a failed message never turns a waiting video into a failed one. Logged, not
+  // rethrown: this runs on the in-process render queue, where a rejection would be unhandled and stop the server.
+  try {
+    await notifyAdminsVideosWaiting(itemId);
+  } catch (error) {
+    console.error("admin inbox message for a waiting video failed", { itemId, documentId: doc.documentId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/** Renders the video, or records why it has to wait; true when it waits. A render error is stored as failed. */
+async function renderOrWait(itemId: string, doc: HlDocument, lesson: LessonPayload): Promise<boolean> {
   const env = serverEnv();
   const workDir = path.join(env.mediaOutDir, itemId);
   try {
@@ -84,8 +96,7 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
         UPDATE lesson_videos SET status = 'waiting', wait_reason = ${wait.reason}, missing_clips = ${wait.missingClips}::text[],
                error = '', updated_at = now()
         WHERE item_id = ${itemId}`;
-      await notifyAdminsVideosWaiting(itemId);
-      return;
+      return true;
     }
     const specPath = path.join(workDir, "spec.json");
     const resultPath = path.join(workDir, "result.json");
@@ -103,11 +114,13 @@ async function renderNow(itemId: string, doc: HlDocument, lesson: LessonPayload)
       UPDATE lesson_videos SET status = 'ready', video_path = ${result.video}, error = '', generated_shots = ${result.generated_shots}::int[],
              wait_reason = NULL, missing_clips = '{}', updated_at = now()
       WHERE item_id = ${itemId}`;
+    return false;
   } catch (error) {
     const stderr = typeof error === "object" && error !== null && "stderr" in error ? String(error.stderr) : "";
     const message = `${error instanceof Error ? error.message : String(error)} ${stderr.slice(-1200)}`;
     console.error("lesson video render failed", { itemId, documentId: doc.documentId, error: message });
     await sql()`UPDATE lesson_videos SET status = 'failed', error = ${message}, wait_reason = NULL, missing_clips = '{}', updated_at = now() WHERE item_id = ${itemId}`;
+    return false;
   }
 }
 
@@ -125,10 +138,15 @@ export async function queueLessonVideo(itemId: string, doc: HlDocument, lesson: 
   enqueue(() => renderNow(itemId, doc, lesson));
 }
 
-/** Reuses an existing rendered video for a lesson carried over unchanged to a new version. */
+/**
+ * Reuses an existing video for a lesson carried over unchanged to a new version. A video still waiting stays waiting
+ * on the new version, and the admins get that version's message too.
+ */
 export async function copyLessonVideo(fromItemId: string, toItemId: string): Promise<void> {
-  await sql()`
+  const copied = await sql()<{ status: string }[]>`
     INSERT INTO lesson_videos (item_id, status, video_path, error, generated_shots, wait_reason, missing_clips)
     SELECT ${toItemId}, status, video_path, error, generated_shots, wait_reason, missing_clips FROM lesson_videos WHERE item_id = ${fromItemId}
-    ON CONFLICT (item_id) DO NOTHING`;
+    ON CONFLICT (item_id) DO NOTHING
+    RETURNING status`;
+  if (copied.some((c) => c.status === "waiting")) await notifyAdminsVideosWaiting(toItemId);
 }

@@ -530,6 +530,8 @@ test.describe("F05 learner flow: role and device layouts", () => {
         if (!c.skipsLesson) {
           // The first visit shows the lesson; the learner starts the questions from it.
           await expect(page.locator("article[data-layout]")).toHaveCount(0);
+          // The partner lesson's video waits for a clip (F04): the lesson is read without a player.
+          if (c.role === "partner") await expect(page.locator("video")).toHaveCount(0);
           await page.locator('a[href$="?start=1"]').click();
         }
         const screen = page.locator("article[data-layout]");
@@ -626,7 +628,7 @@ test.describe("F04 a lesson video that waits for a clip is \"Not made yet\", nev
       await expect(page).toHaveURL(/\/admin$/);
       await page.goto(`/admin/review?item=${fixtures.byRole.partner.lessonItemId}`);
       const waiting = page.getByTestId("video-waiting");
-      await expect(waiting).toContainText(t.labels.video.waiting);
+      await expect(page.getByText(`${t.admin.review.video} · ${t.labels.video.waiting}`)).toBeVisible();
       await expect(waiting).toContainText("packing-seal.mp4");
       await expect(page.getByText(t.labels.video.failed, { exact: true })).toHaveCount(0);
       const dirOut = process.env.VERIFY_DIR;

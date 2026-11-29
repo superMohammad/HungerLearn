@@ -587,8 +587,10 @@ test("needsTrainingShown: 20 rows until Show all; showAllHref keeps the chosen f
 });
 
 test("inboxLink: a procedure update opens its What changed lesson; an old notice without a procedure opens /learn", () => {
-  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "courier pickup", procedureKey: "delay", versionId: "v2" }), "/learn/courier%20pickup/delay?changes=1");
-  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "d", procedureKey: null, versionId: "v2" }), "/learn");
+  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "courier pickup", procedureKey: "delay", versionId: "v2" }, null), "/learn/courier%20pickup/delay?changes=1");
+  assert.equal(inboxLink({ kind: "procedure_updated", documentId: "d", procedureKey: null, versionId: "v2" }, null), "/learn");
+  assert.equal(inboxLink({ kind: "videos_waiting", documentId: "d", versionId: "v2" }, "item-1"), "/admin/review?item=item-1");
+  assert.equal(inboxLink({ kind: "videos_waiting", documentId: "d", versionId: "v2" }, null), "/admin/review?doc=d&filter=all");
 });
 
 test("videoWait: missing clips or slides-only lessons wait while stand-in visuals are off; nothing waits when they are on", () => {

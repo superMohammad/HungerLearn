@@ -188,3 +188,40 @@ test("migration 012 turns an old 'waiting for clips' failure into a waiting vide
   assert.deepEqual({ status: v?.status, reason: v?.waitReason, missing: v?.missingClips, error: v?.error },
     { status: "waiting", reason: "clips_missing", missing: ["a.mp4", "b.mp4"], error: "" });
 });
+
+test("the database refuses a waiting video without a known reason, and a reason on any other status", async () => {
+  for (const [status, reason] of [["waiting", null], ["failed", "clips_missing"], ["waiting", "someday"]] as const) {
+    const itemId = await lessonItem(`bad-${status}-${reason ?? "none"}`);
+    await assert.rejects(testDb()`INSERT INTO lesson_videos (item_id, status, wait_reason) VALUES (${itemId}, ${status}, ${reason})`,
+      (e: unknown) => (e as { code?: string }).code === "23514", `${status} with ${reason ?? "no reason"}`);
+  }
+});
+
+test("the admin message counts only live lessons: a rejected one that still waits is not counted", async () => {
+  const t = testDb();
+  const [boss] = await t<{ account_id: string }[]>`
+    INSERT INTO accounts (email, password_hash, display_name, kind) VALUES ('boss2@video.test', 'x', 'Boss', 'admin') RETURNING account_id`;
+  const live = await lessonItem("count-live");
+  const dead = await lessonItem("count-dead");
+  for (const id of [live, dead]) {
+    await t`INSERT INTO lesson_videos (item_id, status, wait_reason) VALUES (${id}, 'waiting', 'no_visuals')`;
+  }
+  await t`UPDATE training_items SET status = 'rejected' WHERE id = ${dead}`;
+  await t`INSERT INTO notifications (recipient_account_id, kind, payload)
+          VALUES (${boss.account_id}, 'videos_waiting', ${t.json({ document_id: DOC, version_id: VERSION })})`;
+  const [message] = await listInbox(boss.account_id);
+  const waitingLive = await t<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM lesson_videos v JOIN training_items i ON i.id = v.item_id
+    WHERE v.status = 'waiting' AND i.status NOT IN ('rejected', 'outdated') AND i.document_id = ${DOC}`;
+  assert.equal(message.waitingVideos, waitingLive[0].n);
+  assert.notEqual(message.firstWaitingItemId, dead);
+});
+
+test("the plan's rollback statement moves waiting videos back to failed without breaking a constraint", async () => {
+  const itemId = await lessonItem("rollback-waiting");
+  await testDb()`INSERT INTO lesson_videos (item_id, status, wait_reason, missing_clips) VALUES (${itemId}, 'waiting', 'clips_missing', ${["x.mp4"]}::text[])`;
+  // Copied from docs/plans/2026-11-30-video-waiting.md (Risks and rollback).
+  await testDb()`UPDATE lesson_videos SET status = 'failed', error = 'waiting: ' || array_to_string(missing_clips, ', '), wait_reason = NULL, missing_clips = '{}' WHERE status = 'waiting' AND item_id = ${itemId}`;
+  const v = await getLessonVideo(itemId);
+  assert.deepEqual({ status: v?.status, error: v?.error }, { status: "failed", error: "waiting: x.mp4" });
+});

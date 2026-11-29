@@ -209,8 +209,8 @@ export type LibraryClip = { clip_id: string; tags: string[]; seconds: number; fi
 
 /**
  * The role's clip library (media/clips/library.json). Clips are offered as soon as they are planned;
- * a lesson whose clip file is not there yet fails to render with the missing file names, and is
- * re-rendered once the human-made clip is dropped in (see media/clips/CLIP-REQUESTS.md).
+ * a lesson whose clip file is not there yet waits for it ("Not made yet", video-waiting.ts) with the missing file
+ * names, and is made again once the human-made clip is dropped in (see media/clips/CLIP-REQUESTS.md).
  */
 export async function loadClipLibrary(role: string): Promise<LibraryClip[]> {
   const dir = path.join(serverEnv().mediaDir, "clips");

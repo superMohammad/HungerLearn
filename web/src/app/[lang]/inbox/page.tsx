@@ -46,7 +46,7 @@ async function InboxList() {
             {m.documentLanguage !== null ? (
               <TitleTranslation translation={m.procedureTitleTranslation} documentLanguage={m.documentLanguage} uiLanguage={lang} className="mt-1 block text-sm text-ink-soft" />
             ) : null}
-            <Link href={inboxLink(m.payload)} className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">{t.inbox.open}</Link>
+            <Link href={inboxLink(m.payload, m.firstWaitingItemId)} className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">{t.inbox.open}</Link>
           </li>
         ))}
       </ul>

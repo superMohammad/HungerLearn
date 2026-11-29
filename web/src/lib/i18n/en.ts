@@ -706,7 +706,9 @@ export const en: Dict = {
     open: "Open",
     procedureUpdated: (title: string) => `"${title}" was updated: review what changed, then retake the exam.`,
     videosWaiting: (title: string, n: number) =>
-      n === 0 ? `The videos of "${title}" are all made now.` : `${n} lesson video${n === 1 ? "" : "s"} of "${title}" not made yet. Open the review to see what each one is waiting for.`,
+      n === 0
+        ? `No lesson videos of "${title}" are waiting any more.`
+        : `${n} lesson video${n === 1 ? "" : "s"} of "${title}" not made yet. Open the lesson to see what it is waiting for.`,
     documentUpdated: (title: string) => `The manual "${title}" was updated: review the procedures that need a refresher.`,
   },
 };

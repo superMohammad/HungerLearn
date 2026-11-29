@@ -4,9 +4,12 @@ ALTER TABLE lesson_videos ADD COLUMN IF NOT EXISTS wait_reason TEXT;
 ALTER TABLE lesson_videos ADD COLUMN IF NOT EXISTS missing_clips TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE lesson_videos DROP CONSTRAINT IF EXISTS lesson_videos_status_check;
 ALTER TABLE lesson_videos ADD CONSTRAINT lesson_videos_status_check CHECK (status IN ('queued', 'rendering', 'ready', 'failed', 'waiting'));
+-- A reason exactly when waiting, and only a known one.
 ALTER TABLE lesson_videos DROP CONSTRAINT IF EXISTS lesson_videos_wait_reason_check;
 ALTER TABLE lesson_videos ADD CONSTRAINT lesson_videos_wait_reason_check
-    CHECK ((status = 'waiting') = (wait_reason IS NOT NULL) AND wait_reason IN ('clips_missing', 'no_visuals'));
+    CHECK (wait_reason IS NULL OR wait_reason IN ('clips_missing', 'no_visuals'));
+ALTER TABLE lesson_videos DROP CONSTRAINT IF EXISTS lesson_videos_waiting_has_reason;
+ALTER TABLE lesson_videos ADD CONSTRAINT lesson_videos_waiting_has_reason CHECK ((status = 'waiting') = (wait_reason IS NOT NULL));
 
 -- The admin inbox gets one message per document version with lessons waiting.
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_kind_check;

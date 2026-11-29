@@ -14,9 +14,16 @@ export type VideosWaiting = { kind: "videos_waiting"; documentId: string; versio
 
 export type InboxPayload = ProcedureUpdated | VideosWaiting;
 
-/** Where a message leads: a document's review queue, the changed procedure's "What changed" lesson, or /learn. */
-export function inboxLink(message: InboxPayload): string {
-  if (message.kind === "videos_waiting") return `/admin/review?doc=${encodeURIComponent(message.documentId)}`;
+/**
+ * Where a message leads: the first lesson still waiting for its video (the review panel opens any item by id), the
+ * document's whole review queue once none waits, the changed procedure's "What changed" lesson, or /learn.
+ */
+export function inboxLink(message: InboxPayload, firstWaitingItemId: string | null): string {
+  if (message.kind === "videos_waiting") {
+    return firstWaitingItemId !== null
+      ? `/admin/review?item=${encodeURIComponent(firstWaitingItemId)}`
+      : `/admin/review?doc=${encodeURIComponent(message.documentId)}&filter=all`;
+  }
   if (message.procedureKey === null) return "/learn";
   return `/learn/${encodeURIComponent(message.documentId)}/${encodeURIComponent(message.procedureKey)}?changes=1`;
 }

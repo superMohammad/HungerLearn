@@ -182,8 +182,7 @@ function LessonBody({ item, video, t }: { item: LessonItem; video: LessonVideo |
       ) : null}
       {video !== null && video.status === "waiting" && video.waitReason !== null ? (
         <div className="rounded-2xl bg-surface-2 p-3 text-sm" data-testid="video-waiting">
-          <Pill tone="neutral">{t.labels.video.waiting}</Pill>
-          <p className="mt-2">{video.waitReason === "clips_missing" ? r.waitingClips(video.missingClips.join(r.listSep)) : r.waitingVisuals}</p>
+          <p>{video.waitReason === "clips_missing" ? r.waitingClips(video.missingClips.join(r.listSep)) : r.waitingVisuals}</p>
         </div>
       ) : null}
       {busy ? <p className="animate-pulse rounded-2xl bg-surface-2 p-4 text-center text-ink-soft">{r.rendering}</p> : null}

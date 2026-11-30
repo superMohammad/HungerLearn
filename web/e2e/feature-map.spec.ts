@@ -18,6 +18,7 @@ const LANGS = [
 ] as const;
 const ADMIN_EMAIL = "admin@hungerlearn.test";
 const LEARNER_EMAIL = "fahad@hungerlearn.test";
+const SUPERVISOR_EMAIL = "supervisor@hungerlearn.test";
 
 function demoPassword(): string {
   const value = process.env.DEMO_PASSWORD;
@@ -90,9 +91,22 @@ test.describe("F02 sign-in, guards and sign-out", () => {
       await expect(page).toHaveURL(/\/admin$/);
     });
 
-    row(`learner signs in, reaches /learn and cannot open /admin (${lang})`, async (page) => {
+    row(`supervisor signs in, reaches /supervisor and cannot open /admin or /learn (${lang})`, async (page) => {
+      await useLanguage(page, lang);
+      await signIn(page, SUPERVISOR_EMAIL);
+      await expect(page).toHaveURL(/\/supervisor$/);
+      // A signed-in account sent to sign-in is sent on to its own home page.
+      await page.goto("/learn");
+      await expect(page).toHaveURL(/\/supervisor$/);
+      await page.goto("/admin");
+      await expect(page).toHaveURL(/\/signin$/);
+    });
+
+    row(`learner signs in, reaches /learn and cannot open /supervisor or /admin (${lang})`, async (page) => {
       await useLanguage(page, lang);
       await signIn(page, LEARNER_EMAIL);
+      await expect(page).toHaveURL(/\/learn$/);
+      await page.goto("/supervisor");
       await expect(page).toHaveURL(/\/learn$/);
       await page.goto("/admin");
       await expect(page).toHaveURL(/\/signin$/);
@@ -154,11 +168,82 @@ test.describe("F02 sign-in, guards and sign-out", () => {
   });
 
   row("anonymous visitors are sent to sign-in", async (page) => {
-    for (const path of ["/admin", "/admin/review", "/admin/readiness", "/admin/scoreboard", "/learn"]) {
+    for (const path of ["/admin", "/admin/review", "/admin/readiness", "/admin/scoreboard", "/admin/supervisors", "/supervisor", "/learn"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/signin$/);
     }
   });
+});
+
+test.describe("F13 supervisor teams: invite link sets role, branch and team; personal invite from the inbox", () => {
+  for (const { lang } of LANGS) {
+    row(`a supervisor makes a team, a one-use link signs one person up into it, and invites an existing learner (${lang})`, async (page) => {
+      const browser = page.context().browser();
+      if (browser === null) throw new Error("F13 needs a browser to open a second, signed-out context");
+      const stamp = Date.now();
+      const team = `Verify team ${lang} ${stamp}`;
+      await useLanguage(page, lang);
+      await signIn(page, SUPERVISOR_EMAIL);
+      await expect(page).toHaveURL(/\/supervisor$/);
+      await page.locator('input[name="name"]').fill(team);
+      await page.locator('select[name="role"]').selectOption("courier");
+      await page.locator('select[name="branch"]').selectOption({ index: 1 });
+      await page.getByRole("button", { name: DICTIONARIES[lang].supervisor.createGroup }).click();
+      const card = page.locator("section", { has: page.getByRole("heading", { name: team }) });
+      await expect(card).toBeVisible();
+      await card.locator('input[name="maxUses"]').fill("1");
+      await card.getByRole("button", { name: DICTIONARIES[lang].supervisor.createLink }).click();
+      const link = await card.getByTestId("invite-link").locator("input").inputValue();
+      expect(link).toContain("/signup?invite=");
+
+      // A new person opens the link: no role or branch fields; the invite decides them.
+      const visitor = await browser.newContext({ baseURL: new URL(link).origin });
+      const joiner = await visitor.newPage();
+      await useLanguage(joiner, lang);
+      await joiner.goto(link);
+      await expect(joiner.getByTestId("signup-invite")).toContainText(team);
+      await expect(joiner.locator('input[name="role"]')).toHaveCount(0);
+      await expect(joiner.locator('select[name="branch"]')).toHaveCount(0);
+      await joiner.locator('input[name="nameEn"]').fill("Verify Invited");
+      await joiner.locator('input[name="email"]').fill(`verify-invited-${lang}-${stamp}@verify.hungerlearn.test`);
+      await joiner.locator('input[name="password"]').fill("a-long-enough-password");
+      await joiner.locator('form button[type="submit"]').click();
+      await expect(joiner).toHaveURL(/\/learn$/);
+      await joiner.locator('form button[type="submit"]', { hasText: DICTIONARIES[lang].common.signOut }).click();
+      // The link was for one person: it is closed now.
+      await joiner.goto(link);
+      await expect(joiner.getByTestId("invite-closed")).toBeVisible();
+
+      // Someone who already has an account gets a personal invite in their inbox and accepts it there.
+      const existingEmail = `verify-existing-${lang}-${stamp}@verify.hungerlearn.test`;
+      await joiner.goto("/signup");
+      await joiner.locator('label:has(input[name="role"][value="courier"])').click();
+      await joiner.locator('input[name="nameEn"]').fill("Verify Existing");
+      await joiner.locator('select[name="branch"]').selectOption({ index: 1 });
+      await joiner.locator('input[name="email"]').fill(existingEmail);
+      await joiner.locator('input[name="password"]').fill("a-long-enough-password");
+      await joiner.locator('form button[type="submit"]').click();
+      await expect(joiner).toHaveURL(/\/learn$/);
+
+      await page.reload();
+      const cardAgain = page.locator("section", { has: page.getByRole("heading", { name: team }) });
+      await cardAgain.locator('input[name="email"]').fill(existingEmail);
+      await cardAgain.getByRole("button", { name: DICTIONARIES[lang].supervisor.send }).click();
+      await expect(cardAgain.getByText(DICTIONARIES[lang].supervisor.outcomes.sent)).toBeVisible();
+
+      await joiner.goto("/inbox");
+      await joiner.getByTestId("inbox-list").getByRole("link").first().click();
+      await expect(joiner.getByTestId("group-invite")).toContainText(team);
+      await joiner.getByRole("button", { name: DICTIONARIES[lang].supervisor.accept.submit }).click();
+      await expect(joiner.getByText(DICTIONARIES[lang].supervisor.accept.joined)).toBeVisible();
+      await visitor.close();
+
+      await page.reload();
+      const members = page.locator("section", { has: page.getByRole("heading", { name: team }) }).getByTestId("group-members");
+      await expect(members).toContainText("Verify Invited");
+      await expect(members).toContainText("Verify Existing");
+    });
+  }
 });
 
 test.describe("F03 upload: expected failures are one short translated sentence", () => {

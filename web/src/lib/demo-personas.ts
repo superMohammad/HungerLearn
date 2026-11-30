@@ -78,10 +78,17 @@ const DEMO_EMAIL_DOMAIN = "@hungerlearn.test";
 /** The platform admin account; its email must not collide with a learner's. */
 export const ADMIN: { email: string; name: PersonName } = { email: "admin@hungerlearn.test", name: { en: "Reem Alharbi", ar: "ريم الحربي" } };
 
+/** The demo supervisor and the courier team the seed gives them (the Fig Gate couriers, Malqa branch). */
+export const SUPERVISOR: { email: string; name: PersonName; group: { name: string; role: "courier"; branch: string; goldBranch: string } } = {
+  email: "supervisor@hungerlearn.test",
+  name: { en: "Abdulrahman Alqahtani", ar: "عبدالرحمن القحطاني" },
+  group: { name: "مناديب الملقا", role: "courier", branch: "فرع حي الملقا", goldBranch: "Fig Gate" },
+};
+
 /** Every reason the seed would fail or collide for these learners; empty when each has a full, unique persona. */
 export function personaProblems(learners: readonly GoldLearner[]): string[] {
   const problems: string[] = [];
-  const emails = new Map<string, string>([[ADMIN.email, "the admin account"]]);
+  const emails = new Map<string, string>([[ADMIN.email, "the admin account"], [SUPERVISOR.email, "the supervisor account"]]);
   for (const l of learners) {
     if (NAMES[l.learner_id] === undefined) problems.push(`${l.learner_id}: no display name in NAMES`);
     if (BRANCH_AR[l.branch] === undefined) problems.push(`${l.learner_id}: no Arabic name for branch "${l.branch}" in BRANCH_AR`);

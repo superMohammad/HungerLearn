@@ -16,7 +16,8 @@ import { queueLessonVideo } from "@/lib/media";
 import { getDocument, getItem, getLearner, getProcedure, hasRunningJob, insertDocument, latestPackages, listDocuments, listJobs, listProcedures, nextVersionId } from "@/lib/repo";
 import { documentIdFromFileName } from "@/lib/uploads";
 import { approveItem, approveItemWithOverride, approvePackage, editQuestion, publishApproved, rejectPackage, type PublishOutcome } from "@/lib/review";
-import { checkCredentials, createLearnerAccount, emailTaken, isAuthErrorKey, SignInSchema, SignUpSchema, type AuthErrorKey } from "@/lib/accounts";
+import { authFieldErrors, checkCredentials, createInvitedLearnerAccount, createLearnerAccount, emailTaken, InviteSignUpSchema, SignInSchema, SignUpSchema, type AuthErrorKey } from "@/lib/accounts";
+import { homeFor } from "@/lib/home";
 import { endSession, getSession, requireAdmin, requireLearner, startSession } from "@/lib/session";
 import { DEFAULT_LANGUAGE, isLanguage, LANG_COOKIE } from "@/lib/i18n";
 import { LANGUAGES, ROLES, type Language } from "@/lib/types";
@@ -31,14 +32,6 @@ function formValues(formData: FormData, keys: string[]): Record<string, string> 
   return Object.fromEntries(keys.map((k) => [k, String(formData.get(k) ?? "")]));
 }
 
-function fieldErrorsOf(error: z.ZodError): Partial<Record<string, AuthErrorKey>> {
-  return Object.fromEntries(
-    error.issues.map((i) => {
-      if (!isAuthErrorKey(i.message)) throw new Error(`Validation issue without a dictionary key: ${JSON.stringify(i)}`);
-      return [String(i.path[0]), i.message];
-    }),
-  );
-}
 
 /** The language the visitor is using (the proxy's cookie; root params are not available in actions). */
 async function uiLanguage(): Promise<Language> {
@@ -46,30 +39,48 @@ async function uiLanguage(): Promise<Language> {
   return isLanguage(value) ? value : DEFAULT_LANGUAGE;
 }
 
-async function homeFor(): Promise<"/admin" | "/learn"> {
+async function homeAfterSignIn(): Promise<"/admin" | "/supervisor" | "/learn"> {
   const session = await getSession();
   if (session === null) throw new Error("Session missing right after sign-in");
-  return session.kind === "admin" ? "/admin" : "/learn";
+  return homeFor(session.kind);
 }
 
 export async function signInAction(_previous: AuthState, formData: FormData): Promise<AuthState> {
   const values = formValues(formData, ["email"]);
   const parsed = SignInSchema.safeParse({ email: formData.get("email"), password: formData.get("password") });
-  if (!parsed.success) return { fieldErrors: fieldErrorsOf(parsed.error), form: null, values };
+  if (!parsed.success) return { fieldErrors: authFieldErrors(parsed.error), form: null, values };
   const accountId = await checkCredentials(parsed.data);
   if (accountId === null) return { fieldErrors: {}, form: "badCredentials", values };
   await startSession(accountId);
-  redirect(await homeFor());
+  redirect(await homeAfterSignIn());
 }
 
+/**
+ * One sign-up form. With an invite token the role, branch and group come from the invite row (createInvitedLearnerAccount);
+ * any role or branch in the form is ignored. Without one, the person picks role and branch.
+ */
 export async function signUpAction(_previous: AuthState, formData: FormData): Promise<AuthState> {
+  const invite = formData.get("invite");
+  if (typeof invite === "string" && invite !== "") return signUpWithInvite(invite, formData);
   const values = formValues(formData, ["nameEn", "nameAr", "email", "role", "branch"]);
   const parsed = SignUpSchema.safeParse(Object.fromEntries(["nameEn", "nameAr", "email", "password", "role", "branch"].map((k) => [k, formData.get(k)])));
-  if (!parsed.success) return { fieldErrors: fieldErrorsOf(parsed.error), form: null, values };
+  if (!parsed.success) return { fieldErrors: authFieldErrors(parsed.error), form: null, values };
   if (await emailTaken(parsed.data.email)) return { fieldErrors: { email: "emailTaken" }, form: null, values };
   const accountId = await createLearnerAccount(parsed.data, await uiLanguage());
   if (accountId === null) return { fieldErrors: { email: "emailTaken" }, form: null, values };
   await startSession(accountId);
+  redirect("/learn");
+}
+
+async function signUpWithInvite(token: string, formData: FormData): Promise<AuthState> {
+  const values = formValues(formData, ["nameEn", "nameAr", "email"]);
+  const parsed = InviteSignUpSchema.safeParse(Object.fromEntries(["nameEn", "nameAr", "email", "password"].map((k) => [k, formData.get(k)])));
+  if (!parsed.success) return { fieldErrors: authFieldErrors(parsed.error), form: null, values };
+  if (await emailTaken(parsed.data.email)) return { fieldErrors: { email: "emailTaken" }, form: null, values };
+  const outcome = await createInvitedLearnerAccount(parsed.data, token, await uiLanguage(), new Date());
+  if (outcome.kind === "email_taken") return { fieldErrors: { email: "emailTaken" }, form: null, values };
+  if (outcome.kind === "invite_closed") return { fieldErrors: {}, form: "inviteClosed", values };
+  await startSession(outcome.accountId);
   redirect("/learn");
 }
 

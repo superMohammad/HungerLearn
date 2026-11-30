@@ -12,11 +12,15 @@ export type ProcedureUpdated = {
 /** Lesson videos of a document version that cannot be made yet (admins); the page lists what each waits for. */
 export type VideosWaiting = { kind: "videos_waiting"; documentId: string; versionId: string };
 
-export type InboxPayload = ProcedureUpdated | VideosWaiting;
+/** A supervisor invites an existing learner into a group; the learner accepts on the invite page. */
+export type GroupInvite = { kind: "group_invite"; inviteId: string; groupId: string };
+
+export type InboxPayload = ProcedureUpdated | VideosWaiting | GroupInvite;
 
 /**
  * Where a message leads: the first lesson still waiting for its video (the review panel opens any item by id), the
- * document's whole review queue once none waits, the changed procedure's "What changed" lesson, or /learn.
+ * document's whole review queue once none waits, a group invite's accept page, the changed procedure's "What changed"
+ * lesson, or /learn.
  */
 export function inboxLink(message: InboxPayload, firstWaitingItemId: string | null): string {
   if (message.kind === "videos_waiting") {
@@ -24,6 +28,7 @@ export function inboxLink(message: InboxPayload, firstWaitingItemId: string | nu
       ? `/admin/review?item=${encodeURIComponent(firstWaitingItemId)}`
       : `/admin/review?doc=${encodeURIComponent(message.documentId)}&filter=all`;
   }
+  if (message.kind === "group_invite") return `/learn/invite/${encodeURIComponent(message.inviteId)}`;
   if (message.procedureKey === null) return "/learn";
   return `/learn/${encodeURIComponent(message.documentId)}/${encodeURIComponent(message.procedureKey)}?changes=1`;
 }

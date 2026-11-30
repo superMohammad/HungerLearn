@@ -5,6 +5,7 @@ import { nameFor } from "@/lib/names";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { unreadCount } from "@/lib/inbox";
 import { getLearner } from "@/lib/repo";
+import { homeFor } from "@/lib/home";
 import { getSession } from "@/lib/session";
 
 /**
@@ -29,12 +30,14 @@ export async function AccountMenu() {
     );
   }
   const [subtitle, unread] = await Promise.all([
-    session.kind === "admin" ? Promise.resolve(t.common.admin) : getLearner(session.learnerId).then((l) => t.labels.roleShort[l.role]),
+    session.kind === "admin" ? Promise.resolve(t.common.admin)
+      : session.kind === "supervisor" ? Promise.resolve(t.common.supervisor)
+      : getLearner(session.learnerId).then((l) => t.labels.roleShort[l.role]),
     unreadCount(session.accountId),
   ]);
   return (
     <div className={`flex items-center gap-4 ${lang === "ar" ? "" : "flex-row-reverse"}`}>
-      <Link href={session.kind === "admin" ? "/admin" : "/learn"} className={`hidden leading-tight sm:block ${lang === "ar" ? "text-start" : "text-end"}`}>
+      <Link href={homeFor(session.kind)} className={`hidden leading-tight sm:block ${lang === "ar" ? "text-start" : "text-end"}`}>
         <span className="block text-sm font-semibold" dir="auto">{nameFor(session.displayName, lang)}</span>
         <span className="block text-xs text-ink-soft">{subtitle}</span>
       </Link>

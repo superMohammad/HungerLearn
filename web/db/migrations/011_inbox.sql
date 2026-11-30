@@ -23,8 +23,8 @@ WHERE kind IS NULL;
 
 ALTER TABLE notifications ALTER COLUMN kind SET NOT NULL;
 
--- Later migrations that add kinds widen this unconditionally (DROP CONSTRAINT IF EXISTS, then ADD); this guard only
--- keeps a re-run of 011 from narrowing a constraint they already widened.
+-- Later migrations that add kinds widen this only when their kind is missing (DROP, then ADD); this guard keeps a
+-- re-run of 011 from narrowing a constraint they already widened.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notifications_kind_check' AND conrelid = 'notifications'::regclass) THEN

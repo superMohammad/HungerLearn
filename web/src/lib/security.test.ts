@@ -8,8 +8,8 @@ const SRC = path.resolve(import.meta.dirname, "..");
 
 /** Server actions anyone may call: they create or end the session themselves. */
 const PUBLIC_ACTIONS: ReadonlySet<string> = new Set(["signInAction", "signUpAction", "signOut"]);
-const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Learner)\(\);/;
-/** Actions any signed-in account may call (its own inbox); every other action needs the admin or learner guard. */
+const SESSION_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+require(Admin|Supervisor|Learner)\(\);/;
+/** Actions any signed-in account may call (its own inbox); every other action needs the admin, supervisor or learner guard. */
 const ACCOUNT_ACTIONS: ReadonlySet<string> = new Set(["markAllReadAction"]);
 const ACCOUNT_GUARD = /^\s*(const\s+\{[^}]*\}\s*=\s*)?await\s+requireAccount\(\);/;
 
@@ -51,7 +51,7 @@ test("every server action re-checks the session as its first statement", () => {
   assert.deepEqual(
     unguarded.map((a) => `${a.file}: ${a.name}`),
     [],
-    "Start each server action with `await requireAdmin()` or `await requireLearner()` (src/lib/session.ts); " +
+    "Start each server action with `await requireAdmin()`, `await requireSupervisor()` or `await requireLearner()` (src/lib/session.ts); " +
       "`await requireAccount()` only for the actions listed in ACCOUNT_ACTIONS. Only sign-in, sign-up and sign-out may skip it (PUBLIC_ACTIONS).",
   );
 });

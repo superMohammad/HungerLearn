@@ -5,6 +5,8 @@ import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { inboxLink } from "./inbox-links";
+import { homeFor } from "./home";
+import { inviteExpiry, inviteStatus, LinkInviteSchema } from "./invite-rules";
 import { videoWait } from "./video-waiting";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
@@ -599,4 +601,21 @@ test("videoWait: missing clips or slides-only lessons wait while stand-in visual
   assert.equal(videoWait(["c1", null], [], "off"), null, "a filmed clip plus slides renders");
   assert.equal(videoWait(["c1"], ["c1.mp4"], "image"), null);
   assert.equal(videoWait([null], [], "video"), null);
+});
+
+test("inviteStatus: open until it expires or every use is taken; expiry is counted in whole days", () => {
+  const now = new Date("2026-12-01T09:00:00Z");
+  const expiresAt = inviteExpiry(now, 7);
+  assert.equal(expiresAt.toISOString(), "2026-12-08T09:00:00.000Z");
+  assert.equal(inviteStatus({ uses: 0, maxUses: 1, expiresAt }, now), "open");
+  assert.equal(inviteStatus({ uses: 1, maxUses: 1, expiresAt }, now), "used_up");
+  assert.equal(inviteStatus({ uses: 0, maxUses: 1, expiresAt }, expiresAt), "expired", "the expiry moment itself is closed");
+  assert.equal(LinkInviteSchema.safeParse({ maxUses: "0", days: "7" }).success, false);
+  assert.equal(LinkInviteSchema.safeParse({ maxUses: "5", days: "31" }).success, false);
+  assert.deepEqual(LinkInviteSchema.parse({ maxUses: "5", days: "7" }), { maxUses: 5, days: 7 });
+});
+
+test("homeFor: each account kind starts on its own page; a group invite opens its accept page", () => {
+  assert.deepEqual((["admin", "supervisor", "learner"] as const).map(homeFor), ["/admin", "/supervisor", "/learn"]);
+  assert.equal(inboxLink({ kind: "group_invite", inviteId: "6f1c0a52-0000-4000-8000-000000000001", groupId: "6f1c0a52-0000-4000-8000-000000000002" }, null), "/learn/invite/6f1c0a52-0000-4000-8000-000000000001");
 });

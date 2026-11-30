@@ -9,6 +9,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/[lang]/adm
     { href: "/admin/review", label: t.admin.nav.review },
     { href: "/admin/readiness", label: t.admin.nav.readiness },
     { href: "/admin/share", label: t.admin.nav.share },
+    { href: "/admin/supervisors", label: t.admin.nav.supervisors },
     { href: "/admin/knowledge", label: t.admin.nav.knowledge },
     { href: "/admin/scoreboard", label: t.admin.nav.scoreboard },
   ];

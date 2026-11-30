@@ -19,6 +19,8 @@ export type InboxMessage = {
   waitingVideos: number;
   /** videos_waiting: the first of those lessons, which the message opens; null once none waits. */
   firstWaitingItemId: string | null;
+  /** group_invite: the group's name (null for other kinds; invites into deleted groups are not listed). */
+  groupName: string | null;
 };
 
 const ProcedureUpdatedSchema = z.object({
@@ -28,6 +30,7 @@ const ProcedureUpdatedSchema = z.object({
 });
 
 const VideosWaitingSchema = z.object({ document_id: z.string().min(1), version_id: z.string().min(1) });
+const GroupInviteSchema = z.object({ invite_id: z.uuid(), group_id: z.uuid() });
 
 function parsePayload(id: number, kind: string, payload: unknown): InboxPayload {
   if (kind === "procedure_updated") {
@@ -38,14 +41,18 @@ function parsePayload(id: number, kind: string, payload: unknown): InboxPayload 
     const p = VideosWaitingSchema.parse(payload);
     return { kind, documentId: p.document_id, versionId: p.version_id };
   }
+  if (kind === "group_invite") {
+    const p = GroupInviteSchema.parse(payload);
+    return { kind, inviteId: p.invite_id, groupId: p.group_id };
+  }
   throw new Error(`Inbox message ${id} has an unknown kind "${kind}"`);
 }
 
 /** The account's messages, newest first. Only this account's rows are ever read. */
 export async function listInbox(accountId: string): Promise<InboxMessage[]> {
-  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null; waiting_videos: number; first_waiting_item: string | null }[]>`
+  const rows = await sql()<{ id: string; created_at: Date; read_at: Date | null; kind: string; payload: unknown; document_title: string | null; document_language: Language | null; procedure_title: string | null; title_translation: string | null; waiting_videos: number; first_waiting_item: string | null; group_name: string | null }[]>`
     SELECT n.id, n.created_at, n.read_at, n.kind, n.payload, d.title AS document_title, d.language AS document_language, p.title AS procedure_title, p.title_translation,
-           w.waiting_videos, w.first_waiting_item
+           w.waiting_videos, w.first_waiting_item, g.name AS group_name
     FROM notifications n
     LEFT JOIN LATERAL (
       SELECT count(*)::int AS waiting_videos, (array_agg(i.id::text ORDER BY i.ordinal, i.id))[1] AS first_waiting_item
@@ -56,14 +63,17 @@ export async function listInbox(accountId: string): Promise<InboxMessage[]> {
     LEFT JOIN hl_documents d ON d.document_id = n.payload->>'document_id'
     LEFT JOIN procedures p ON p.document_id = n.payload->>'document_id' AND p.version_id = n.payload->>'version_id'
                           AND p.procedure_key = n.payload->>'procedure_key'
+    LEFT JOIN supervisor_groups g ON n.kind = 'group_invite' AND g.group_id::text = n.payload->>'group_id'
     WHERE n.recipient_account_id = ${accountId}
+      -- An invite into a group that was deleted since is gone with it (its invite rows cascaded).
+      AND NOT (n.kind = 'group_invite' AND g.group_id IS NULL)
     ORDER BY n.created_at DESC, n.id DESC`;
   return rows.map((r) => {
     const id = Number(r.id);
     return {
       id, createdAt: r.created_at, read: r.read_at !== null, payload: parsePayload(id, r.kind, r.payload),
       documentTitle: r.document_title, documentLanguage: r.document_language, procedureTitle: r.procedure_title, procedureTitleTranslation: r.title_translation,
-      waitingVideos: r.waiting_videos, firstWaitingItemId: r.first_waiting_item,
+      waitingVideos: r.waiting_videos, firstWaitingItemId: r.first_waiting_item, groupName: r.group_name,
     };
   });
 }

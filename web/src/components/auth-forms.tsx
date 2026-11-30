@@ -6,7 +6,7 @@ import { signInAction, signUpAction, type AuthState } from "@/app/actions";
 import { useDict } from "@/components/i18n-provider";
 import type { AuthErrorKey } from "@/lib/accounts";
 import { branchName } from "@/lib/i18n";
-import { BRANCHES, ROLES } from "@/lib/types";
+import { BRANCHES, ROLES, type Role } from "@/lib/types";
 
 const EMPTY: AuthState = { fieldErrors: {}, form: null, values: {} };
 
@@ -93,28 +93,19 @@ export function SignInForm() {
   );
 }
 
-/** Learner self sign-up. Admin accounts are provisioned by the platform, not created here. */
-export function SignUpForm() {
+/** An open invite as the sign-up form shows it; the server reads role, branch and group from the invite row again. */
+export type SignUpInvite = { token: string; groupName: string; supervisorName: string; role: Role; branch: string };
+
+/**
+ * The one learner sign-up form. With an invite it shows the team, role and branch and has no fields for them; without
+ * one the person picks both. Admin accounts are provisioned by the platform and supervisors by the admin.
+ */
+export function SignUpForm({ invite }: { invite: SignUpInvite | null }) {
   const t = useDict();
   const [state, action, pending] = useActionState(signUpAction, EMPTY);
   return (
     <form action={action} className="grid gap-5" noValidate>
-      <fieldset>
-        <legend className="text-sm font-semibold">{t.auth.roleLegend}</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {ROLES.map((r) => (
-            <label
-              key={r}
-              className="flex min-h-20 cursor-pointer flex-col justify-center rounded-2xl border-2 border-line bg-surface p-3 transition-colors hover:border-brand has-[:checked]:border-brand has-[:checked]:bg-surface-2 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus"
-            >
-              <input type="radio" name="role" value={r} defaultChecked={state.values.role === r} className="sr-only" />
-              <span className="font-bold">{t.auth.roleChoice[r].title}</span>
-              <span className="mt-0.5 text-xs text-ink-soft">{t.auth.roleChoice[r].body}</span>
-            </label>
-          ))}
-        </div>
-        <FieldError id="role-error" error={state.fieldErrors.role} />
-      </fieldset>
+      {invite === null ? <RoleChoice state={state} /> : <InviteSummary invite={invite} />}
       <label className="block text-sm font-semibold">
         {t.auth.nameEn}
         <input name="nameEn" dir="ltr" lang="en" autoComplete="name" required defaultValue={state.values.nameEn} aria-invalid={state.fieldErrors.nameEn !== undefined} aria-describedby="name-en-error" className={`${field} text-start`} placeholder="Fahad Alotaibi" />
@@ -125,20 +116,7 @@ export function SignUpForm() {
         <input name="nameAr" dir="rtl" lang="ar" defaultValue={state.values.nameAr} aria-invalid={state.fieldErrors.nameAr !== undefined} aria-describedby="name-ar-error" className={field} placeholder="فهد العتيبي" />
         <FieldError id="name-ar-error" error={state.fieldErrors.nameAr} />
       </label>
-      <label className="block text-sm font-semibold">
-        {t.auth.branch}
-        <select name="branch" required defaultValue={state.values.branch ?? ""} aria-invalid={state.fieldErrors.branch !== undefined} aria-describedby="branch-error" className={`${field} cursor-pointer`}>
-          <option value="" disabled>
-            {t.auth.chooseBranch}
-          </option>
-          {BRANCHES.map((b) => (
-            <option key={b} value={b}>
-              {branchName(t, b)}
-            </option>
-          ))}
-        </select>
-        <FieldError id="branch-error" error={state.fieldErrors.branch} />
-      </label>
+      {invite === null ? <BranchChoice state={state} /> : <input type="hidden" name="invite" value={invite.token} />}
       <label className="block text-sm font-semibold">
         {t.auth.email}
         <input name="email" type="email" autoComplete="email" inputMode="email" dir="ltr" required defaultValue={state.values.email} aria-invalid={state.fieldErrors.email !== undefined} aria-describedby="email-error" className={`${field} text-start`} placeholder="name@company.sa" />
@@ -159,5 +137,65 @@ export function SignUpForm() {
         </Link>
       </p>
     </form>
+  );
+}
+
+/** No invite: the person picks their work. */
+function RoleChoice({ state }: { state: AuthState }) {
+  const t = useDict();
+  return (
+    <fieldset>
+      <legend className="text-sm font-semibold">{t.auth.roleLegend}</legend>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        {ROLES.map((r) => (
+          <label
+            key={r}
+            className="flex min-h-20 cursor-pointer flex-col justify-center rounded-2xl border-2 border-line bg-surface p-3 transition-colors hover:border-brand has-[:checked]:border-brand has-[:checked]:bg-surface-2 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus"
+          >
+            <input type="radio" name="role" value={r} defaultChecked={state.values.role === r} className="sr-only" />
+            <span className="font-bold">{t.auth.roleChoice[r].title}</span>
+            <span className="mt-0.5 text-xs text-ink-soft">{t.auth.roleChoice[r].body}</span>
+          </label>
+        ))}
+      </div>
+      <FieldError id="role-error" error={state.fieldErrors.role} />
+    </fieldset>
+  );
+}
+
+/** No invite: the person picks their branch. */
+function BranchChoice({ state }: { state: AuthState }) {
+  const t = useDict();
+  return (
+    <label className="block text-sm font-semibold">
+      {t.auth.branch}
+      <select name="branch" required defaultValue={state.values.branch ?? ""} aria-invalid={state.fieldErrors.branch !== undefined} aria-describedby="branch-error" className={`${field} cursor-pointer`}>
+        <option value="" disabled>
+          {t.auth.chooseBranch}
+        </option>
+        {BRANCHES.map((b) => (
+          <option key={b} value={b}>
+            {branchName(t, b)}
+          </option>
+        ))}
+      </select>
+      <FieldError id="branch-error" error={state.fieldErrors.branch} />
+    </label>
+  );
+}
+
+/** With an invite: who invited them, and the role and branch the invite sets. */
+function InviteSummary({ invite }: { invite: SignUpInvite }) {
+  const t = useDict();
+  return (
+    <div className="rounded-2xl border border-brand bg-surface-2 p-4" data-testid="signup-invite">
+      <p className="font-semibold" dir="auto">{t.auth.inviteFrom(invite.supervisorName, invite.groupName)}</p>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt className="text-ink-soft">{t.auth.inviteRole}</dt>
+        <dd>{t.auth.roleChoice[invite.role].title}</dd>
+        <dt className="text-ink-soft">{t.auth.branch}</dt>
+        <dd>{branchName(t, invite.branch)}</dd>
+      </dl>
+    </div>
   );
 }

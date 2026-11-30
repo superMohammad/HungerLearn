@@ -11,6 +11,7 @@ import type { PersonName } from "@/lib/names";
  */
 export type Session =
   | { kind: "admin"; accountId: string; actor: string; displayName: PersonName }
+  | { kind: "supervisor"; accountId: string; displayName: PersonName }
   | { kind: "learner"; accountId: string; learnerId: string; displayName: PersonName };
 
 const COOKIE = "hl_session";
@@ -24,9 +25,9 @@ function tokenHash(token: string): string {
 export const getSession = cache(async (): Promise<Session | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (token === undefined || token === "") return null;
-  const rows = await sql()<{ account_id: string; email: string; display_name: string; display_name_ar: string | null; kind: "admin" | "learner"; learner_id: string | null }[]>`
+  const rows = await sql()<{ account_id: string; email: string; display_name: string; display_name_ar: string | null; kind: "admin" | "supervisor" | "learner"; learner_id: string | null }[]>`
     SELECT a.account_id, a.email, a.kind, a.learner_id,
-           -- A learner's name lives on the learner profile; an admin's on the account.
+           -- A learner's name lives on the learner profile; an admin's or supervisor's on the account.
            CASE WHEN a.kind = 'learner' THEN l.name ELSE a.display_name END AS display_name,
            CASE WHEN a.kind = 'learner' THEN l.name_ar ELSE a.display_name_ar END AS display_name_ar
     FROM sessions s JOIN accounts a ON a.account_id = s.account_id
@@ -35,6 +36,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
   if (rows.length === 0) return null;
   const a = rows[0];
   if (a.kind === "admin") return { kind: "admin", accountId: a.account_id, actor: `admin:${a.email}`, displayName: { en: a.display_name, ar: a.display_name_ar } };
+  if (a.kind === "supervisor") return { kind: "supervisor", accountId: a.account_id, displayName: { en: a.display_name, ar: a.display_name_ar } };
   if (a.learner_id === null) throw new Error(`Learner account ${a.account_id} has no learner_id`);
   return { kind: "learner", accountId: a.account_id, learnerId: a.learner_id, displayName: { en: a.display_name, ar: a.display_name_ar } };
 });
@@ -65,7 +67,14 @@ export async function requireAdmin(): Promise<{ actor: string }> {
   return { actor: session.actor };
 }
 
-/** Any signed-in account (admin or learner): for what every account has, such as its own inbox. */
+/** A supervisor account: every group, member and invite query filters by this account id. */
+export async function requireSupervisor(): Promise<{ supervisorAccountId: string }> {
+  const session = await getSession();
+  if (session === null || session.kind !== "supervisor") throw new Error("Forbidden: supervisor account required");
+  return { supervisorAccountId: session.accountId };
+}
+
+/** Any signed-in account (admin, supervisor or learner): for what every account has, such as its own inbox. */
 export async function requireAccount(): Promise<{ accountId: string }> {
   const session = await getSession();
   if (session === null) throw new Error("Forbidden: sign in required");

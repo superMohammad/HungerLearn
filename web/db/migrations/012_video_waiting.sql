@@ -12,8 +12,16 @@ ALTER TABLE lesson_videos DROP CONSTRAINT IF EXISTS lesson_videos_waiting_has_re
 ALTER TABLE lesson_videos ADD CONSTRAINT lesson_videos_waiting_has_reason CHECK ((status = 'waiting') = (wait_reason IS NOT NULL));
 
 -- The admin inbox gets one message per document version with lessons waiting.
-ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_kind_check;
-ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('procedure_updated', 'videos_waiting'));
+-- Widen only when this kind is missing: migrate.mts re-runs every file, and a re-run must not narrow the check a
+-- later migration widened.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notifications_kind_check' AND conrelid = 'notifications'::regclass
+                   AND pg_get_constraintdef(oid) LIKE '%''videos_waiting''%') THEN
+        ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_kind_check;
+        ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('procedure_updated', 'videos_waiting'));
+    END IF;
+END $$;
 
 -- Videos stored as "failed" only because their clips were not filmed yet (the old renderNow wrote this exact text)
 -- become "waiting", with the clip files it listed.

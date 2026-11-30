@@ -9,9 +9,14 @@ import type { Dict } from "@/lib/i18n";
 import { getDict, getLang } from "@/lib/i18n-server";
 import { listInbox, type InboxMessage } from "@/lib/inbox";
 import { inboxLink } from "@/lib/inbox-links";
+import { homeFor } from "@/lib/home";
 import { getSession } from "@/lib/session";
 
 function messageText(m: InboxMessage, t: Dict): string {
+  if (m.payload.kind === "group_invite") {
+    if (m.groupName === null) throw new Error(`Inbox message ${m.id} invites into a group that has no name`);
+    return t.inbox.groupInvite(m.groupName);
+  }
   if (m.payload.kind === "videos_waiting") return t.inbox.videosWaiting(m.documentTitle ?? m.payload.documentId, m.waitingVideos);
   if (m.procedureTitle !== null) return t.inbox.procedureUpdated(m.procedureTitle);
   return t.inbox.documentUpdated(m.documentTitle ?? m.payload.documentId);
@@ -23,7 +28,7 @@ async function InboxList() {
   if (session === null) redirect("/signin");
   const [messages, t, lang] = await Promise.all([listInbox(session.accountId), getDict(), getLang()]);
   const when = new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
-  const home = session.kind === "admin" ? { href: "/admin", label: t.admin.nav.documents } : { href: "/learn", label: t.learn.backToProcedures };
+  const home = { href: homeFor(session.kind), label: session.kind === "admin" ? t.admin.nav.documents : session.kind === "supervisor" ? t.supervisor.nav.groups : t.learn.backToProcedures };
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

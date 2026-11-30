@@ -6,6 +6,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { SignInForm } from "@/components/auth-forms";
 import { Skeleton } from "@/components/ui";
 import { getDict } from "@/lib/i18n-server";
+import { homeFor } from "@/lib/home";
 import { getSession } from "@/lib/session";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function SignIn() {
   await connection();
   const session = await getSession();
-  if (session !== null) redirect(session.kind === "admin" ? "/admin" : "/learn");
+  if (session !== null) redirect(homeFor(session.kind));
   return <SignInForm />;
 }
 

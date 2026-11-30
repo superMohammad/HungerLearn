@@ -12,25 +12,37 @@ Answers also showed raw ids (`procedure_key`).
 
 ## Decision
 
-- **Guard:** `cteNames` reads the leading `WITH [RECURSIVE] name [(cols)] AS [NOT] [MATERIALIZED] (…)` list with
-  balanced parentheses (string literals skipped). Those names may be read from; every other `FROM`/`JOIN` target
-  must still be `readiness_v`, inside the CTE bodies too. Unreadable or unbalanced WITH clauses are refused.
-- **Retry:** when running the first draft fails (database error, or the guard refusing it), the model gets one
-  more call with the question, its SQL and the error (`askRetryPrompt`). A second failure is raised as before.
+- **Guard:** `splitWith` reads the leading `WITH [RECURSIVE] name [(cols)] AS [NOT] [MATERIALIZED] (…)` list with
+  balanced parentheses (string literals skipped). Scope follows Postgres: a CTE body may read `readiness_v` and the
+  CTEs defined before it (itself too under RECURSIVE); the main query may read `readiness_v` and every CTE. Any
+  other `FROM`/`JOIN` target is refused. Comments (`--`, `/*`), dollar quotes, `E''` strings and quoted identifiers
+  inside the WITH list are refused, so no text can hide from the scanner; quoted aliases stay allowed in the main
+  query (Arabic column names). Unreadable or unbalanced WITH clauses are refused.
+- **Retry:** only what the model can correct is retried once: the guard's refusal (`RejectedSqlError`) or a database
+  error about the query (SQLSTATE 42 except 42501, 22, 21). The model gets the question, its SQL and the reason with
+  every quoted value removed (`redactDbError`), so no learner data reaches the model. Connection, timeout,
+  permission and configuration errors are raised at once; a second failure is raised with the first as its cause.
 - **No raw ids:** the prompt asks for titles, names and branches, never `learner_id`/`document_id`/`procedure_key`;
   a result column holding any uuid-shaped value is hidden (`visibleColumns`). Step 1.6 removes ids from the view.
-- **Columns:** taken from the result's column list, so an empty answer still shows its headers.
+- **Columns:** taken from the result's column list, so an empty answer still shows its headers; rows are read
+  positionally, so two columns with the same name keep their own values. Id-named columns (`…_id`, `…_key`) are
+  hidden as well as uuid-valued ones.
+- **Not done:** wrapping the answer in an outer `LIMIT` (it would not keep an inner ORDER BY reliably); a runaway
+  recursive CTE is bounded by `hl_readonly`'s 3 s statement timeout.
 
 ## Threat model
 
 - **A CTE that reads another table:** the body is scanned like the rest (`WITH x AS (SELECT * FROM learners)` is
   refused for `learners`); write statements inside a CTE hit the forbidden-keyword check.
-- **A fake CTE name to whitelist a table:** only names in the leading WITH list, parsed with balanced
-  parentheses, count; a CTE named like a real table shadows it, so the query still reads the CTE body.
+- **A fake CTE name to whitelist a table:** only names in the leading WITH list count, and only where Postgres
+  would resolve them to the CTE (`WITH accounts AS (SELECT * FROM accounts)` and forward references are refused).
+  Comments and quoting that could make the scanner see a different WITH list than Postgres are refused.
+- **Known gaps the role closes:** the table scan does not see comma joins (`FROM readiness_v, learners`) or
+  `TABLE x`; as before this change, `hl_readonly` answers them with permission denied (tested, and not retried).
 - **The retry as a second chance to escape:** the retried SQL passes the same guard and runs as `hl_readonly` in a
   READ ONLY transaction; the role can read only `readiness_v` (unchanged grants).
-- **Error text echoed to the model:** it contains only the database's message about the model's own query, on a
-  role that can see only `readiness_v`.
+- **Error text echoed to the model:** quoted values are removed first, so a learner name in a cast error never
+  reaches the LLM endpoint (tested).
 
 ## Files
 

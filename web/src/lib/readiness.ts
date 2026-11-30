@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { generateStructured } from "@/lib/ai";
 import { readonlySql, sql } from "@/lib/db";
-import { askRetryPrompt, checkReadonlySql, visibleColumns } from "@/lib/sql-guard";
+import postgres from "postgres";
+import { askRetryPrompt, checkReadonlySql, redactDbError, RejectedSqlError, visibleColumns } from "@/lib/sql-guard";
 import type { MasteryState, Role } from "@/lib/types";
 
 export type ReadinessRow = {
@@ -77,11 +78,30 @@ export async function askReadiness(question: string): Promise<AskResult> {
   try {
     return await runDraft(question, first);
   } catch (error) {
-    // One retry with the database's error, e.g. a nested aggregate the model wrote; a second failure is raised.
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn("readiness query failed, retrying once", { question, sql: first.sql, error: message });
-    return runDraft(question, await draftSql(askRetryPrompt(question, first.sql, message)));
+    const reason = fixableReason(error);
+    if (reason === null) throw error;
+    // One retry, e.g. after a nested aggregate the model wrote; a second failure is raised with the first as cause.
+    console.warn("readiness query refused, retrying once", { question, sql: first.sql, reason });
+    try {
+      return await runDraft(question, await draftSql(askRetryPrompt(question, first.sql, reason)));
+    } catch (second) {
+      throw new Error(`Readiness question failed twice: ${second instanceof Error ? second.message : String(second)}`, { cause: error });
+    }
   }
+}
+
+/**
+ * What the model may correct, as text it may see: the guard's refusal, or a database error about the query itself
+ * (SQLSTATE class 42 syntax/undefined object except 42501 permission, 22 data, 21 cardinality) with every quoted
+ * value removed, so no learner data reaches the model. Null for anything else (connection, timeout, permission,
+ * configuration): those are raised at once.
+ */
+function fixableReason(error: unknown): string | null {
+  if (error instanceof RejectedSqlError) return error.message;
+  if (error instanceof postgres.PostgresError && /^(42|22|21)/.test(error.code) && error.code !== "42501") {
+    return redactDbError(error.code, error.message);
+  }
+  return null;
 }
 
 type SqlDraft = z.infer<typeof SqlSchema>;
@@ -112,11 +132,12 @@ answer_intro: one short sentence in the question's language introducing the resu
 /** Runs a draft as hl_readonly in a READ ONLY transaction; the static guard refuses it first when it is not allowed. */
 async function runDraft(question: string, draft: SqlDraft): Promise<AskResult> {
   const query = checkReadonlySql(draft.sql);
-  const rows = await readonlySql().begin("read only", async (tx) => tx.unsafe(query));
-  const records = rows as unknown as Record<string, string | number | boolean | Date | null>[];
+  // Positional values, so two columns with the same name (e.g. two count(*)) keep their own cells.
+  const rows = await readonlySql().begin("read only", async (tx) => tx.unsafe(query).values());
   // From the result's own column list, so an answer with no rows still shows what it asked for.
   const allColumns = rows.columns.map((c) => c.name);
-  const allRows = records.slice(0, MAX_ROWS).map((r) => allColumns.map((c) => (r[c] === null ? "—" : r[c] instanceof Date ? (r[c] as Date).toISOString().slice(0, 10) : String(r[c]))));
+  const cell = (v: unknown): string => (v === null ? "—" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
+  const allRows = rows.slice(0, MAX_ROWS).map((r) => (r as unknown[]).map(cell));
   // Internal ids never reach the admin, even when the model selected one.
   const shown = visibleColumns(allColumns, allRows);
   return {

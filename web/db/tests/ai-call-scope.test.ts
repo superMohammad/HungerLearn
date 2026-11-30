@@ -29,6 +29,9 @@ const dbName = `hl_test_${randomBytes(6).toString("hex")}`;
 const testUrl = withDatabase(adminUrl, dbName);
 const readonlyUrl = withCredentials(testUrl, "hl_readonly", "hl_readonly");
 const RETRY_QUESTION = "ما نسبة الإتقان لكل فرع؟";
+const REDACT_QUESTION = "سؤال يحوّل الاسم إلى رقم";
+const ROLE_QUESTION = "سؤال يقرأ جدول المتعلمين";
+const retryPrompts: string[] = [];
 const RETRY_FIXED_SQL = `WITH per_branch AS (SELECT branch, count(*) FILTER (WHERE state = 'mastered') AS done, count(*) AS total FROM readiness_v GROUP BY branch)
 SELECT branch, round(100.0 * done / total) AS pct FROM per_branch ORDER BY pct`;
 
@@ -77,6 +80,17 @@ function fakeAnswer(system: string, user: string): unknown {
     return { procedures: [{ procedure_id: "P1", title: "تأخر تجهيز الطلب", steps: ["انتظر عشر دقائق ثم بلّغ"] }] };
   }
   if (system.includes("strict fact checker")) return { supported: true, reason: "مدعوم بالنص" };
+  if (system.includes("PostgreSQL SELECT") && user.includes(REDACT_QUESTION)) {
+    retryPrompts.push(user);
+    // A cast whose error message carries a value; the retry must not see it.
+    return user.includes("Your previous query failed")
+      ? { sql: "SELECT name FROM readiness_v LIMIT 5", answer_intro: "النتيجة:" }
+      : { sql: "SELECT 'Fahad Secret'::int AS n FROM readiness_v", answer_intro: "النتيجة:" };
+  }
+  if (system.includes("PostgreSQL SELECT") && user.includes(ROLE_QUESTION)) {
+    // Passes the static guard (a comma join it cannot see) but not the role: permission denied is never retried.
+    return { sql: "SELECT r.name FROM readiness_v r, learners l LIMIT 1", answer_intro: "النتيجة:" };
+  }
   if (system.includes("PostgreSQL SELECT") && user.includes(RETRY_QUESTION)) {
     // First a query the database refuses, then (with the error handed back) a CTE that aggregates twice.
     return user.includes("Your previous query failed")
@@ -317,6 +331,20 @@ test("text-to-SQL retries once with the database's error, and a CTE over readine
   assert.deepEqual(result.columns, ["branch", "pct"]);
   const calls = await callsSince(since);
   assert.deepEqual(calls.map((c) => c.purpose), ["readiness.text_to_sql", "readiness.text_to_sql"], "one retry, not more");
+});
+
+test("a database error reaches the retry without the values it quoted", async () => {
+  retryPrompts.length = 0;
+  await askReadiness(REDACT_QUESTION);
+  assert.equal(retryPrompts.length, 2);
+  assert.match(retryPrompts[1], /22P02/);
+  assert.doesNotMatch(retryPrompts[1].split("Reason:")[1], /Fahad Secret/, "the quoted value is redacted");
+});
+
+test("permission denied from hl_readonly is raised at once, never retried", async () => {
+  const since = await lastId();
+  await assert.rejects(askReadiness(ROLE_QUESTION), (e: unknown) => (e as { code?: string }).code === "42501");
+  assert.equal((await callsSince(since)).length, 1, "no second model call");
 });
 
 test("a call scoped to an unknown document is rejected by the foreign key, not logged", async () => {

@@ -7,7 +7,7 @@ import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
 import { reasonLabel } from "./reasons";
 import { RENDER_BASE_MS, renderTimeoutMs, VIDEO_JOB_MAX_MS } from "./render-timeout";
-import { askRetryPrompt, checkReadonlySql, visibleColumns } from "./sql-guard";
+import { askRetryPrompt, checkReadonlySql, redactDbError, visibleColumns } from "./sql-guard";
 import { feedbackHasQuote, joinOptionTexts, joinOrderedSteps, normalizeText, stripClauseIds, numbersInText, numbersNotInSource, quoteInClause, quoteTooShort, textDirection } from "./text";
 import type { QuestionPayload } from "./types";
 
@@ -450,11 +450,30 @@ SELECT branch, round(100.0 * done / total) AS pct FROM per_branch ORDER BY pct`;
   assert.throws(() => checkReadonlySql("WITH x AS (SELECT * FROM readiness_v) SELECT * FROM x JOIN accounts ON true"), /accounts/);
   assert.throws(() => checkReadonlySql("WITH x AS (DELETE FROM mastery RETURNING *) SELECT * FROM x"));
   assert.throws(() => checkReadonlySql("SELECT * FROM x"), /x/, "a name that no WITH defines is still a foreign table");
+  // A CTE is not in scope in its own body or in earlier bodies (without RECURSIVE): Postgres reads the real table there.
+  assert.throws(() => checkReadonlySql("WITH accounts AS (SELECT * FROM accounts) SELECT email FROM accounts"), /accounts/);
+  assert.throws(() => checkReadonlySql("WITH a AS (SELECT * FROM learners), learners AS (SELECT 1) SELECT * FROM a"), /learners/);
+  assert.equal(checkReadonlySql("WITH RECURSIVE r AS (SELECT 1 AS n FROM readiness_v UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r").length > 0, true);
+  // Syntax that could hide text from the scanner is refused outright.
+  for (const hidden of [
+    "WITH a AS (SELECT 1 /* ), accounts AS ( */ ) SELECT * FROM accounts",
+    "WITH a AS (SELECT 1 -- ),\n accounts AS (\n) SELECT * FROM accounts",
+    'WITH a AS (SELECT 1 AS ")"), accounts AS (SELECT 1) SELECT * FROM a',
+    "SELECT E'\\'' FROM readiness_v",
+    "SELECT $$x$$ FROM readiness_v",
+    "SELECT * FROM/**/accounts",
+  ]) assert.throws(() => checkReadonlySql(hidden), /Rejected generated SQL/, hidden);
+  assert.throws(() => checkReadonlySql('SELECT * FROM "accounts"'), /accounts/);
+  // Digits in CTE names, AS( without a space, and quoted Arabic aliases in the main query are fine.
+  assert.ok(checkReadonlySql("WITH step1 AS(SELECT branch FROM readiness_v) SELECT branch FROM step1"));
+  assert.ok(checkReadonlySql('SELECT branch AS "الفرع", count(*) AS "العدد" FROM readiness_v GROUP BY branch'));
 });
 
 test("visibleColumns hides uuid-shaped columns; askRetryPrompt hands the failed SQL and the error back", () => {
   const rows = [["Fahad", "3f2504e0-4f89-41d3-9a0c-0305e82c3301", "riyadh"], ["Noura", "—", "jeddah"]];
   assert.deepEqual(visibleColumns(["name", "id", "branch"], rows), [0, 2]);
+  assert.deepEqual(visibleColumns(["name", "learner_id", "procedure_key", "branch"], [["Fahad", "HL-1", "k", "riyadh"]]), [0, 3], "id-named columns too");
+  assert.equal(redactDbError("22P02", 'invalid input syntax for type integer: "Fahad"'), '22P02: invalid input syntax for type integer: "…"');
   assert.deepEqual(visibleColumns(["name"], [["Fahad"]]), [0]);
   const prompt = askRetryPrompt("من لم يتقن؟", "SELECT x FROM readiness_v", "column \"x\" does not exist");
   assert.match(prompt, /من لم يتقن؟/);

@@ -104,5 +104,5 @@ DELETE FROM notifications WHERE kind = 'group_invite';   -- the old inbox code t
 DELETE FROM accounts WHERE kind = 'supervisor';           -- cascades their sessions, groups, members and invites
 ```
 
-Then revert the PR (it also reverts the re-run guard added to 012's kind widening). The wider `accounts` and
-`notifications` checks left in the database accept everything the old code writes.
+Then revert the PR (it also reverts the re-run guard added to 012's kind widening). The wider `accounts` check stays;
+the old 012 narrows the notifications check again, which works because the `group_invite` rows are gone.

@@ -102,8 +102,8 @@ export async function invitePersonally(supervisorAccountId: string, groupId: str
   return sql().begin(async (tx): Promise<PersonalInviteOutcome> => {
     // Serialises two sends for the same learner and group, so the open-invite check below cannot race.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${`invite:${groupId}:${learner.learner_id}`}))`;
-    const open = await tx`
-      SELECT 1 FROM invites WHERE group_id = ${groupId} AND for_learner_id = ${learner.learner_id} AND uses < max_uses AND expires_at > ${now}`;
+    const open = await tx<{ one: number }[]>`
+      SELECT 1 AS one FROM invites WHERE group_id = ${groupId} AND for_learner_id = ${learner.learner_id} AND uses < max_uses AND expires_at > ${now}`;
     if (open.length > 0) return "already_invited";
     const [invite] = await tx<{ invite_id: string }[]>`
       INSERT INTO invites (group_id, role, branch, max_uses, expires_at, for_learner_id)

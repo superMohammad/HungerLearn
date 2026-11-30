@@ -1,4 +1,4 @@
-/** Each account kind's start page (pure), used after sign-in and by the header. */
+/** Pure rules per account kind: its start page (after sign-in, the header) and what it may stream. */
 import type { Session } from "@/lib/session";
 
 export type AccountKind = Session["kind"];

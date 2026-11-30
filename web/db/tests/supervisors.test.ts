@@ -185,6 +185,17 @@ test("a personal invite reaches the learner's inbox, works only for them, needs 
   assert.equal(membership.group_id, second, "one group per employee: the learner moved");
 });
 
+test("two personal invites sent at the same moment for one learner and team: one is sent, the other finds it", async () => {
+  const sup = await supervisor("sup-h@sup.test");
+  const group = await createGroup(sup, { name: "Race", role: "courier", branch: MALQA });
+  await existingLearner("sup-learner-race", "courier");
+  const outcomes = await Promise.all([
+    invitePersonally(sup, group, "sup-learner-race@sup.test", NOW),
+    invitePersonally(sup, group, "sup-learner-race@sup.test", NOW),
+  ]);
+  assert.deepEqual([...outcomes].sort(), ["already_invited", "sent"]);
+});
+
 test("supervisor accounts are their own kind with no learner profile", async () => {
   const id = await supervisor("sup-g@sup.test");
   const [row] = await testDb()<{ kind: string; learner_id: string | null }[]>`SELECT kind, learner_id FROM accounts WHERE account_id = ${id}`;

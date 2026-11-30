@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { generateAllAction, generateProcedureAction } from "@/app/actions";
@@ -11,7 +12,7 @@ import { NewVersionForm } from "@/components/upload-forms";
 import { getComparison, listClauses, listVersions } from "@/lib/docproc";
 import { pipelineStage } from "@/lib/pipeline-stage";
 import { reasonLabel } from "@/lib/reasons";
-import { getDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
+import { findDocument, latestPackages, listJobs, listProcedures, listVersionItems } from "@/lib/repo";
 import type { Dict } from "@/lib/i18n";
 import { TitleTranslation } from "@/components/title-translation";
 import { getDict, getLang } from "@/lib/i18n-server";
@@ -63,7 +64,8 @@ async function DocumentDetail({ params }: { params: PageProps<"/[lang]/admin/doc
   const { id: documentId } = await params;
   await connection();
   await ensureAdmin();
-  const [doc, t, lang] = await Promise.all([getDocument(documentId), getDict(), getLang()]);
+  const [doc, t, lang] = await Promise.all([findDocument(documentId), getDict(), getLang()]);
+  if (doc === null) notFound();
   const d = t.admin.doc;
   const [versions, jobs, feedback] = await Promise.all([listVersions(documentId), listJobs(documentId), promotedFeedback(documentId)]);
   const running = jobs.some((j) => j.status === "running");

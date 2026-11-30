@@ -137,7 +137,7 @@ test("listAttempts: two attempts with the same created_at come back in id order 
   assert.equal(attempts[0].at, attempts[1].at);
   // In id order the first item ends wrong: 1 of 3, below the pass mark. The reverse order would give 2 of 3, passed.
   const exam = itemIds.map((id) => ({ id, format: "mcq" as const }));
-  assert.deepEqual(nextStep([], exam, attempts), { kind: "result", correct: 1, total: 3, passed: false });
+  assert.deepEqual(nextStep([], exam, attempts, false), { kind: "result", correct: 1, total: 3, passed: false });
 });
 
 test("masteryState: with a created_at tie the higher id decides, matching listAttempts", async () => {

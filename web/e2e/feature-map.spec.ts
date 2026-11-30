@@ -263,6 +263,22 @@ test.describe("F06 readiness page", () => {
       const response = await page.goto("/admin/readiness");
       expect(response?.status()).toBe(200);
       await expect(page.locator("main")).toBeVisible();
+      // "Needs training" shows at most 20 rows; "Show all (N)" opens the rest with the same filters (?all=1).
+      const r = DICTIONARIES[lang].admin.readiness;
+      const card = page.locator("section").filter({ has: page.getByRole("heading", { name: r.needsTraining }) });
+      const total = Number((await card.getByRole("heading").innerText()).match(/\((\d+)\)/)?.[1]);
+      expect(Number.isInteger(total)).toBe(true);
+      await expect(card.locator("tbody tr")).toHaveCount(Math.min(total, 20));
+      const showAll = card.getByRole("link", { name: r.showAll(total) });
+      if (total > 20) {
+        await showAll.click();
+        await expect(page).toHaveURL(/[?&]all=1/);
+        await expect(card.locator("tbody tr")).toHaveCount(total);
+      } else {
+        await expect(showAll).toHaveCount(0);
+      }
+      const dirOut = process.env.VERIFY_DIR;
+      if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F06-readiness-${lang}.png`), fullPage: true });
     });
   }
 });
@@ -535,6 +551,56 @@ test.describe("F05 learner flow: role and device layouts", () => {
   }
 });
 
+test.describe("F05 learner flow: timer on a tap, feedback without clause ids, result after the round, not-found", () => {
+  test.describe.configure({ mode: "serial" });
+  let fixtures: Fixtures | undefined;
+  test.beforeAll(async () => { fixtures = await createFixtures(); });
+  test.afterAll(async () => { await removeFixtures(fixtures); });
+
+  for (const { lang } of LANGS) {
+    row(`a courier practises, lets the timed exam run out and sees the result; a bad URL is not found (${lang})`, async (page) => {
+      test.setTimeout(90_000);
+      if (fixtures === undefined) throw new Error("F05 fixtures were not created");
+      const t = DICTIONARIES[lang];
+      const { documentId, procedureKey } = fixtures.byRole.courier;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await useLanguage(page, lang);
+      await signUpFresh(page, "courier", `f05-timer-${lang}`);
+      await page.goto(`/learn/${documentId}/${procedureKey}`);
+      const screen = page.locator("article[data-layout]");
+
+      // Practice (mcq): the feedback reaches the learner without the clause id the generator wrote.
+      await screen.getByText("أبلغ الدعم فورًا").click();
+      await screen.getByRole("button", { name: t.screen.sure, exact: true }).click();
+      await expect(screen.getByText("راجع البند المذكور في الدليل.")).toBeVisible();
+      await expect(screen.getByText("(C1)", { exact: false })).toHaveCount(0);
+      await screen.getByRole("button", { name: t.screen.next }).click();
+
+      // Timed exam: the scene waits for the tap; no options and no countdown before it.
+      const start = page.getByRole("button", { name: t.screen.startTimer });
+      await expect(start).toBeVisible();
+      await expect(page.locator("article[data-layout] fieldset")).toHaveCount(0);
+      await expect(page.getByText(t.common.seconds(20))).toHaveCount(0);
+      await start.click();
+      await expect(page.locator("article[data-layout] fieldset")).toBeVisible();
+      await expect(page.getByText(t.common.seconds(20))).toBeVisible();
+      // Running out is "Time's up", and the round's last answer leads to the result.
+      await expect(page.getByText(t.screen.timeUp)).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: t.screen.seeResult }).click();
+      await expect(page.getByTestId("exam-score")).toHaveText(t.learn.result.score(0, 1));
+      await expect(page.getByRole("link", { name: t.learn.reviewLesson })).toBeVisible();
+      const dirOut = process.env.VERIFY_DIR;
+      if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F05-timer-result-${lang}.png`), fullPage: true });
+
+      await page.goto(`/learn/${documentId}/no-such-procedure`);
+      await expect(page.getByText(t.errors.notFound)).toBeVisible();
+      await page.goto(`/learn/no-such-document/${procedureKey}`);
+      await expect(page.getByText(t.errors.notFound)).toBeVisible();
+      if (dirOut !== undefined) await page.screenshot({ path: path.join(dirOut, `F05-not-found-${lang}.png`), fullPage: true });
+    });
+  }
+});
+
 test.describe("F09 live training session: open, join with the code, live board, close", () => {
   test.describe.configure({ mode: "serial" });
   let fixtures: Fixtures | undefined;
@@ -565,6 +631,8 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const lp = await learner.newPage();
       await useLanguage(lp, lang);
       await signUpFresh(lp, "courier", `f09-courier-${lang}`);
+      // Live sessions are off the menus (meeting links replace them, plan 1.8); the join page stays reachable by URL.
+      await lp.goto("/learn/join");
       await lp.locator('input[name="code"]').fill(code.toLowerCase());
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.getByText(t.sessions.join.joined)).toBeVisible();
@@ -575,6 +643,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       const pp = await partner.newPage();
       await useLanguage(pp, lang);
       await signUpFresh(pp, "employee", `f09-employee-${lang}`);
+      await pp.goto("/learn/join");
       await pp.locator('input[name="code"]').fill(code);
       await pp.locator("form").filter({ has: pp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       const partnerJoin = pp.locator("form").filter({ has: pp.locator('input[name="code"]') });
@@ -606,7 +675,7 @@ test.describe("F09 live training session: open, join with the code, live board, 
       await page.goto("/admin/sessions/not-a-session-id");
       await expect(page.getByText(t.errors.notFound)).toBeVisible();
 
-      await lp.goto("/learn");
+      await lp.goto("/learn/join");
       await lp.locator('input[name="code"]').fill(code);
       await lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).locator('button[type="submit"]').click();
       await expect(lp.locator("form").filter({ has: lp.locator('input[name="code"]') }).getByRole("alert")).toHaveText(t.sessions.errors.code);

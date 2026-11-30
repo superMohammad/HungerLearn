@@ -162,7 +162,7 @@ test("1 of 3: the result waits; a retake practises the missed rules, re-asks onl
   assert.equal(passed.state, "mastered", "2 of 3 after the retake");
   assert.deepEqual(await screen("score-1of3", "one-of-three", "auto"), { kind: "result", correct: 2, total: 3, passed: true });
   // Readiness reads every learner: only those with a finished round have a score.
-  const scores = await examScores();
+  const scores = await examScores({});
   assert.deepEqual(scores.get(scoreKey("score-1of3", DOC, "one-of-three")), { correct: 2, total: 3, passed: true });
   assert.equal(scores.get(scoreKey("score-none", DOC, "one-of-three")), undefined);
 });

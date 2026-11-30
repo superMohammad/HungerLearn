@@ -186,6 +186,7 @@ test("needs_refresh stays (at the version where the refresh started) until every
 
   const wrong = await gradeAnswer(l, f.exams[0], WRONG, "sure");
   assert.equal(wrong.state, "needs_refresh");
+  assert.equal(wrong.roundOver, false, "one exam item of the round still unanswered");
   assert.deepEqual(await mastery("b7-recheck", f.documentId), { state: "needs_refresh", version_id: "v2" });
 
   await gradeAnswer(l, f.practice, RIGHT, "sure");
@@ -193,6 +194,7 @@ test("needs_refresh stays (at the version where the refresh started) until every
   assert.equal((await mastery("b7-recheck", f.documentId))?.state, "needs_refresh", "one exam item left");
   const passed = await gradeAnswer(l, f.exams[1], RIGHT, "sure");
   assert.equal(passed.state, "mastered");
+  assert.equal(passed.roundOver, true, "the round's last answer leads to the result screen");
   assert.deepEqual(await mastery("b7-recheck", f.documentId), { state: "mastered", version_id: "v2" });
   assert.equal(await screenKind("b7-recheck", f.documentId, "auto"), "result", "the passed result screen (2 of 2)");
   assert.equal(await screenKind("b7-recheck", f.documentId, "changes"), "result", "no what-changed once the badge is back");

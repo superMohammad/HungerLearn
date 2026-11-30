@@ -1,11 +1,11 @@
 import "server-only";
 import { netChanges } from "@/lib/carry-over";
-import { composeScreen, examRounds, isAnswerable, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
+import { composeScreen, examRounds, isAnswerable, roundJustEnded, lessonScreen, nextStepForLayout, preferredLayout, skipsLessonInAuto, whatChangedScreen, type AttemptLite, type LayoutVideo, type ScreenSpec, type WhatChangedScreen } from "@/lib/compose";
 import { sql } from "@/lib/db";
 import { examScores, scoreKey } from "@/lib/exam-results";
 import { getComparison, getComparisonChain } from "@/lib/docproc";
 import { gradeAgainstKey, type Answer } from "@/lib/question-rules";
-import { joinOptionTexts, joinOrderedSteps } from "@/lib/text";
+import { joinOptionTexts, joinOrderedSteps, stripClauseIds } from "@/lib/text";
 import { uploadNumber } from "@/lib/uploads";
 import { getItem, getLessonVideo, getProcedureByKey, listPublishedItems } from "@/lib/repo";
 import type { Confidence, HlDocument, Language, Learner, LessonItem, MasteryState, QuestionItem, QuestionPayload, TrainingItem } from "@/lib/types";
@@ -45,9 +45,10 @@ export async function listAttempts(learnerId: string, documentId: string, versio
 /** `changesAvailable`: the learner is being re-checked and has a "What changed" lesson (reachable with ?changes=1). */
 export type LearnScreen =
   | { kind: "screen"; spec: ScreenSpec; title: string; titleTranslation: string | null; changesAvailable: boolean }
-  | { kind: "mastered"; title: string; titleTranslation: string | null }
+  /** `hasLesson`: the procedure has a published lesson, so "Review the lesson" leads somewhere. */
+  | { kind: "mastered"; title: string; titleTranslation: string | null; hasLesson: boolean }
   /** The end of an exam round: the score, and whether it reached the pass mark (badge) or a retake is offered. */
-  | { kind: "result"; correct: number; total: number; passed: boolean; title: string; titleTranslation: string | null; changesAvailable: boolean }
+  | { kind: "result"; correct: number; total: number; passed: boolean; title: string; titleTranslation: string | null; changesAvailable: boolean; hasLesson: boolean }
   | { kind: "empty"; title: string; titleTranslation: string | null };
 
 /**
@@ -135,7 +136,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
   // carried items get new ids, so the learner has no answers here yet.
   if (stored !== null && stored.state === "mastered" && attempts.length === 0 && mode !== "lesson"
       && await carriedSince(doc.documentId, procedureKey, stored.versionId, versionId)) {
-    return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation };
+    return { kind: "mastered", title: procedure.title, titleTranslation: procedure.titleTranslation, hasLesson: lesson !== undefined };
   }
   const video = lesson === undefined ? null : await getLessonVideo(lesson.id);
   const portrait = doc.role === "courier";
@@ -164,7 +165,7 @@ export async function nextScreen(learner: Learner, doc: HlDocument, procedureKey
     if (step.passed && stored?.state !== "mastered") {
       await storeMastery(learner.learnerId, doc.documentId, procedureKey, versionId, "mastered");
     }
-    return { kind: "result", correct: step.correct, total: step.total, passed: step.passed, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable };
+    return { kind: "result", correct: step.correct, total: step.total, passed: step.passed, title: procedure.title, titleTranslation: procedure.titleTranslation, changesAvailable, hasLesson: lesson !== undefined };
   }
   const q = questions.find((x) => x.id === step.itemId) as QuestionItem;
   const fallback = lessonSpec ?? { kind: "lesson" as const, title: procedure.title, keyPoints: procedure.steps.length > 0 ? procedure.steps : [procedure.title], videoUrl: null, orientation: "landscape" as const };
@@ -186,7 +187,8 @@ function answerableQuestions(items: readonly TrainingItem[], documentId: string,
   return answerable;
 }
 
-export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState };
+/** `roundOver`: this answer completed an exam round, so the next screen is the result ("You got 2 of 3"). */
+export type AnswerResult = { correct: boolean; feedback: string; quote: string; correctAnswer: string; state: MasteryState; roundOver: boolean };
 
 function correctAnswerText(q: QuestionPayload): string {
   if (q.format === "order_steps") return joinOrderedSteps(q.correct_order);
@@ -208,25 +210,30 @@ async function loadQuestion(learner: Learner, itemId: string): Promise<QuestionI
  * from listAttempts, oldest first with ties by id, so the stored state matches the next screen.
  */
 export async function masteryState(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<MasteryState> {
+  return (await examProgress(learnerId, documentId, versionId, procedureKey)).state;
+}
+
+/** masteryState, plus whether the latest answer completed an exam round (roundJustEnded). */
+async function examProgress(learnerId: string, documentId: string, versionId: string, procedureKey: string): Promise<{ state: MasteryState; roundOver: boolean }> {
   const [items, attempts] = await Promise.all([
     listPublishedItems(documentId, versionId, procedureKey),
     listAttempts(learnerId, documentId, versionId, procedureKey),
   ]);
   const exams = answerableQuestions(items, documentId, versionId, procedureKey).filter((q) => q.kind === "exam");
-  if (exams.length === 0) return "in_progress";
-  return examRounds(exams, attempts).passed ? "mastered" : "in_progress";
+  if (exams.length === 0) return { state: "in_progress", roundOver: false };
+  return { state: examRounds(exams, attempts).passed ? "mastered" : "in_progress", roundOver: roundJustEnded(exams, attempts) };
 }
 
 /**
  * Stores the attempt and updates mastery: mastered once an exam round reaches the pass mark (masteryState).
  */
-async function record(learner: Learner, q: QuestionItem, answer: unknown, confidence: Confidence, correct: boolean): Promise<MasteryState> {
+async function record(learner: Learner, q: QuestionItem, answer: unknown, confidence: Confidence, correct: boolean): Promise<{ state: MasteryState; roundOver: boolean }> {
   await sql()`
     INSERT INTO attempts (learner_id, item_id, document_id, version_id, procedure_key, kind, format, answer, confidence, correct)
     VALUES (${learner.learnerId}, ${q.id}, ${q.documentId}, ${q.versionId}, ${q.procedureKey}, ${q.kind}, ${q.payload.format},
             ${sql().json(answer as never)}, ${confidence}, ${correct})`;
-  const state = await masteryState(learner.learnerId, q.documentId, q.versionId, q.procedureKey);
-  return storeMastery(learner.learnerId, q.documentId, q.procedureKey, q.versionId, state);
+  const progress = await examProgress(learner.learnerId, q.documentId, q.versionId, q.procedureKey);
+  return { state: await storeMastery(learner.learnerId, q.documentId, q.procedureKey, q.versionId, progress.state), roundOver: progress.roundOver };
 }
 
 /**
@@ -236,7 +243,7 @@ async function record(learner: Learner, q: QuestionItem, answer: unknown, confid
  */
 export async function reconcilePassedMastery(): Promise<number> {
   const [scores, docs, stored] = await Promise.all([
-    examScores(),
+    examScores({}),
     sql()<{ document_id: string; current_version_id: string }[]>`SELECT document_id, current_version_id FROM hl_documents WHERE current_version_id IS NOT NULL`,
     sql()<{ learner_id: string; document_id: string; procedure_key: string; state: MasteryState }[]>`SELECT learner_id, document_id, procedure_key, state FROM mastery`,
   ]);
@@ -279,8 +286,8 @@ async function storeMastery(learnerId: string, documentId: string, procedureKey:
 export async function gradeAnswer(learner: Learner, itemId: string, answer: Answer, confidence: Confidence): Promise<AnswerResult> {
   const q = await loadQuestion(learner, itemId);
   const correct = gradeAgainstKey(q.payload, answer);
-  const state = await record(learner, q, answer, confidence, correct);
-  return { correct, feedback: q.payload.feedback, quote: q.quote, correctAnswer: correctAnswerText(q.payload), state };
+  const { state, roundOver } = await record(learner, q, answer, confidence, correct);
+  return { correct, feedback: stripClauseIds(q.payload.feedback), quote: q.quote, correctAnswer: correctAnswerText(q.payload), state, roundOver };
 }
 
 /**

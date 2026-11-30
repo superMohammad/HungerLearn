@@ -35,7 +35,7 @@ function q(format: QuestionPayload["format"], prompt: string, scene: string | nu
           { text: "ألغِ الطلب", correct: false, misconception: "يظن أن الإلغاء من صلاحيته" },
         ];
   return {
-    format, prompt, scene, options, correct_order: [], feedback: "راجع البند المذكور في الدليل.", confidence_tap: true,
+    format, prompt, scene, options, correct_order: [], feedback: "راجع البند المذكور في الدليل (C1).", confidence_tap: true,
     time_limit_seconds: format === "timed_decision" ? 20 : null,
   };
 }
@@ -116,6 +116,9 @@ export async function removeFixtures(created: Fixtures | undefined): Promise<voi
       // Share links to fixture lessons (F10) reference the items.
       await tx`DELETE FROM share_links WHERE item_id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM lesson_videos WHERE item_id = ANY(${created.itemIds}::uuid[])`;
+      // Answers given by learners who walked the fixtures (F05 timer row), and the mastery they earned.
+      await tx`DELETE FROM attempts WHERE item_id = ANY(${created.itemIds}::uuid[])`;
+      await tx`DELETE FROM mastery WHERE document_id = ANY(${created.documentIds}::text[])`;
       await tx`DELETE FROM training_items WHERE id = ANY(${created.itemIds}::uuid[])`;
       await tx`DELETE FROM training_packages WHERE id = ANY(${created.packageIds}::uuid[])`;
       await tx`DELETE FROM procedures WHERE id = ANY(${created.procedureIds}::uuid[])`;

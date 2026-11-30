@@ -306,6 +306,8 @@ export const ar = {
     correctAnswer: "الإجابة الصحيحة:",
     mastered: "اجتزت هذا الإجراء وحصلت على شارة جديدة",
     seeResult: "اعرض نتيجتك",
+    startTimer: "ابدأ المؤقت",
+    timeUp: "⏱ انتهى الوقت",
     next: "التالي",
   },
   admin: {
@@ -497,6 +499,7 @@ export const ar = {
       perProcedure: "نسبة الاجتياز لكل إجراء (٪)",
       perBranch: "جاهزية الفروع",
       needsTraining: "يحتاج تدريباً",
+      showAll: (n: number) => `عرض الكل (${n})`,
       name: "الاسم",
       procedure: "الإجراء",
       state: "الحالة",

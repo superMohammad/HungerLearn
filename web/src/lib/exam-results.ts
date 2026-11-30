@@ -15,7 +15,7 @@ export function scoreKey(learnerId: string, documentId: string, procedureKey: st
  * least one finished round. The same rule as the learner's screen and mastery (examRounds over the answerable
  * published exam items). Read-only, through the app connection: the text-to-SQL view and its role are not involved.
  */
-export async function examScores(filter: { learnerId?: string; role?: Role } = {}): Promise<Map<string, ExamScore>> {
+export async function examScores(filter: { learnerId?: string; role?: Role }): Promise<Map<string, ExamScore>> {
   const db = sql();
   const exams = await db<{ id: string; document_id: string; procedure_key: string; payload: unknown }[]>`
     SELECT i.id, i.document_id, i.procedure_key, i.payload

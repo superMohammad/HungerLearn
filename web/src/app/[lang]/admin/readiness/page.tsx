@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AskBox } from "@/components/ask-box";
@@ -5,6 +6,7 @@ import { ensureAdmin } from "@/components/guard";
 import { Card, CheckIcon, Meter, PageHeader, Pill, Skeleton, WarnIcon } from "@/components/ui";
 import { examScores, scoreKey } from "@/lib/exam-results";
 import { readinessRows, summarize, type ReadinessFilter } from "@/lib/readiness";
+import { needsTrainingShown, showAllHref } from "@/lib/needs-training";
 import { listLearners } from "@/lib/repo";
 import { branchName } from "@/lib/i18n";
 import { getDict } from "@/lib/i18n-server";
@@ -21,7 +23,9 @@ function parseFilter(params: Record<string, string | string[] | undefined>): Rea
 async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/admin/readiness">["searchParams"] }) {
   await connection();
   await ensureAdmin();
-  const filter = parseFilter(await searchParams);
+  const params = await searchParams;
+  const filter = parseFilter(params);
+  const showAll = params.all === "1";
   const [rows, learners, t, scores] = await Promise.all([
     readinessRows(filter), listLearners(), getDict(),
     examScores({ ...(filter.learnerId === null ? {} : { learnerId: filter.learnerId }), ...(filter.role === null ? {} : { role: filter.role }) }),
@@ -33,6 +37,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
   const r = t.admin.readiness;
   const { procedures, branches } = summarize(rows);
   const retrain = rows.filter((r) => r.state !== "mastered");
+  const retrainShown = needsTrainingShown(retrain, showAll);
   const mastered = rows.filter((r) => r.state === "mastered").length;
   const branchNames = [...new Set(learners.map((l) => l.branch))].sort();
 
@@ -128,7 +133,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
               </tr>
             </thead>
             <tbody>
-              {retrain.map((row) => (
+              {retrainShown.map((row) => (
                 <tr key={`${row.learnerId}-${row.procedureKey}`} className="border-b border-line last:border-0">
                   <td className="py-2 pe-4 font-medium"><span dir="auto">{row.name}</span></td>
                   <td className="py-2 pe-4">{t.labels.role[row.role]}</td>
@@ -146,6 +151,11 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/[lang]/ad
             </tbody>
           </table>
         </div>
+        {retrainShown.length < retrain.length ? (
+          <Link href={showAllHref(filter)} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">
+            {r.showAll(retrain.length)}
+          </Link>
+        ) : null}
       </Card>
     </div>
   );

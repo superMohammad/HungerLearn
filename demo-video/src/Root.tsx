@@ -2,6 +2,7 @@ import type React from "react";
 import { Composition } from "remotion";
 import { DemoVideo, TOTAL_FRAMES_60 } from "./DemoVideo";
 import { DemoVideo90, TOTAL_FRAMES_90 } from "./DemoVideo90";
+import { DemoVideo90v2, TOTAL_FRAMES_90_V2 } from "./DemoVideo90v2";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -159,6 +160,23 @@ export const RemotionRoot: React.FC = () => {
           dashboardHighlight: ["إعادة", "تدريب"],
           bilingualHeadline: "عربي أولاً… وإنجليزي بضغطة",
           bilingualBody: "واجهة كاملة باللغتين لكل الأدوار",
+          team: ["Yasser Altayari", "Mohammed Albalawi", "Mohammed Almalke"],
+        }}
+      />
+      <Composition
+        id="HungerLearnDemo90v2"
+        component={DemoVideo90v2}
+        durationInFrames={TOTAL_FRAMES_90_V2}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          tagline: "من دليل الإجراءات إلى فريق جاهز",
+          problemLines: [
+            { text: "أدلة الإجراءات تتغيّر باستمرار", highlight: ["تتغيّر", "باستمرار"], start: 14, end: 56 },
+            { text: "وكل تغيير يعني تدريباً من جديد", highlight: ["تدريباً", "جديد"], start: 58, end: 100 },
+            { text: "فمن يتأكد أن الفريق فهم؟", highlight: ["يتأكد", "فهم؟"], start: 102, end: 150 },
+          ],
           team: ["Yasser Altayari", "Mohammed Albalawi", "Mohammed Almalke"],
         }}
       />

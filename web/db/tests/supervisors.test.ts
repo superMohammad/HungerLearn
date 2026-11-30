@@ -153,9 +153,13 @@ test("a personal invite reaches the learner's inbox, works only for them, needs 
   const stranger = await existingLearner("sup-learner-z", "courier");
   await existingLearner("sup-employee", "employee");
 
-  assert.equal(await invitePersonally(sup, first, "nobody@sup.test", NOW), "no_learner");
-  assert.equal(await invitePersonally(sup, first, "sup-employee@sup.test", NOW), "role_mismatch");
+  // An unknown email and a learner of another role or branch get the same answer: no account or role oracle.
+  assert.equal(await invitePersonally(sup, first, "nobody@sup.test", NOW), "cannot_invite");
+  assert.equal(await invitePersonally(sup, first, "sup-employee@sup.test", NOW), "cannot_invite");
+  const elsewhere = await createGroup(sup, { name: "Elsewhere", role: "courier", branch: "فرع حي النرجس" });
+  assert.equal(await invitePersonally(sup, elsewhere, "sup-learner-y@sup.test", NOW), "cannot_invite", "the branch must match too");
   assert.equal(await invitePersonally(sup, first, "sup-learner-y@sup.test", NOW), "sent");
+  assert.equal(await invitePersonally(sup, first, "sup-learner-y@sup.test", NOW), "already_invited", "no second invite or message while one is open");
 
   const [account] = await testDb()<{ account_id: string }[]>`SELECT account_id FROM accounts WHERE learner_id = ${learner}`;
   const inbox = await listInbox(account.account_id);

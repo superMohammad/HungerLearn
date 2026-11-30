@@ -5,7 +5,8 @@ import { parseDocprocIssues, zeroClausesError } from "./docproc-issues";
 import { checkQuestionShape, gradeAgainstKey, questionRuleText, repeatedExamFormats, shuffledSteps } from "./question-rules";
 import { actorLabel, answerCell, DICTIONARIES } from "./i18n";
 import { inboxLink } from "./inbox-links";
-import { homeFor } from "./home";
+import { homeFor, mayStreamItem } from "./home";
+import { carriesToken } from "./share-headers";
 import { inviteExpiry, inviteStatus, LinkInviteSchema } from "./invite-rules";
 import { videoWait } from "./video-waiting";
 import { NEEDS_TRAINING_SHOWN, needsTrainingShown, showAllHref } from "./needs-training";
@@ -618,4 +619,16 @@ test("inviteStatus: open until it expires or every use is taken; expiry is count
 test("homeFor: each account kind starts on its own page; a group invite opens its accept page", () => {
   assert.deepEqual((["admin", "supervisor", "learner"] as const).map(homeFor), ["/admin", "/supervisor", "/learn"]);
   assert.equal(inboxLink({ kind: "group_invite", inviteId: "6f1c0a52-0000-4000-8000-000000000001", groupId: "6f1c0a52-0000-4000-8000-000000000002" }, null), "/learn/invite/6f1c0a52-0000-4000-8000-000000000001");
+});
+
+test("mayStreamItem: only the admin streams a lesson before it is published; a supervisor is not an admin", () => {
+  assert.deepEqual((["admin", "supervisor", "learner"] as const).map((k) => mayStreamItem(k, false)), [true, false, false]);
+  assert.deepEqual((["admin", "supervisor", "learner"] as const).map((k) => mayStreamItem(k, true)), [true, true, true]);
+});
+
+test("carriesToken: share pages and invite sign-ups get the no-store, no-referrer headers; plain sign-up does not", () => {
+  assert.equal(carriesToken("/s/abc", new URLSearchParams()), true);
+  assert.equal(carriesToken("/signup", new URLSearchParams("invite=abc")), true);
+  assert.equal(carriesToken("/signup", new URLSearchParams()), false);
+  assert.equal(carriesToken("/signin", new URLSearchParams("invite=abc")), false);
 });

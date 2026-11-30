@@ -1,8 +1,8 @@
 import "server-only";
 import postgres from "postgres";
 import { z } from "zod";
-import { sql } from "@/lib/db";
-import { lockLinkInvite, useInvite } from "@/lib/groups";
+import { sql, type Tx } from "@/lib/db";
+import { consumeInvite, lockLinkInvite } from "@/lib/groups";
 import { ArabicNameSchema, EnglishNameSchema } from "@/lib/names";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { BRANCHES, DEVICE_FOR_ROLE, ROLES, type Language, type Role } from "@/lib/types";
@@ -102,7 +102,7 @@ export async function createInvitedLearnerAccount(input: InviteSignUpInput, toke
       const invite = await lockLinkInvite(tx, token, now);
       if (invite === null || invite.status !== "open") return { kind: "invite_closed" };
       const created = await insertLearnerRows(tx, input, { role: invite.role, branch: invite.branch }, language, passwordHash);
-      await useInvite(tx, invite, created.learnerId);
+      await consumeInvite(tx, invite, created.learnerId);
       return { kind: "created", accountId: created.accountId };
     });
   } catch (error) {
@@ -125,8 +125,6 @@ export async function createSupervisorAccount(input: SupervisorInput): Promise<s
     throw error;
   }
 }
-
-type Tx = postgres.TransactionSql<Record<string, never>>;
 
 /** The learner profile and its account rows; the account's display names mirror the learner's (the session reads the learner's). */
 async function insertLearnerRows(tx: Tx, person: InviteSignUpInput, placement: { role: Role; branch: string }, language: Language, passwordHash: string): Promise<{ learnerId: string; accountId: string }> {

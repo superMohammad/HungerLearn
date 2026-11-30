@@ -3,6 +3,8 @@ import postgres from "postgres";
 import { serverEnv } from "@/lib/env";
 
 type Sql = postgres.Sql<Record<string, never>>;
+/** A transaction on the app pool (`sql().begin`). */
+export type Tx = postgres.TransactionSql<Record<string, never>>;
 
 const globalForDb = globalThis as unknown as { hlSql: Sql | undefined; hlReadonlySql: Sql | undefined };
 

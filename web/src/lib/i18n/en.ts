@@ -744,9 +744,9 @@ export const en: Dict = {
     sending: "Sending…",
     outcomes: {
       sent: "The invite is in their inbox.",
-      no_learner: "No learner has this email.",
-      role_mismatch: "This person's work differs from the team's role.",
+      cannot_invite: "This email can't be invited to this team. Check that the person has an account and that their work and branch match the team.",
       already_member: "This person is already in the team.",
+      already_invited: "They already have an invite they haven't used yet.",
     },
     invites: "Invites",
     inviteStatus: { open: "Open", expired: "Expired", used_up: "Full" },

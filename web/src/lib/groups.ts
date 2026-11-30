@@ -1,7 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import type { TransactionSql } from "postgres";
-import { sql } from "@/lib/db";
+import { sql, type Tx } from "@/lib/db";
 import { INVITE_MAX_DAYS, inviteExpiry, inviteStatus, type InviteStatus, type LinkInviteInput } from "@/lib/invite-rules";
 import type { PersonName } from "@/lib/names";
 import type { Role } from "@/lib/types";
@@ -11,8 +10,6 @@ import type { Role } from "@/lib/types";
  * supervisor drives takes the session's supervisor account id and filters on it: a supervisor never reads or changes
  * another supervisor's group. A learner belongs to at most one group.
  */
-type Tx = TransactionSql<Record<string, never>>;
-
 export type GroupMember = { learnerId: string; name: PersonName; joinedAt: Date };
 export type GroupInvite = { inviteId: string; personalFor: PersonName | null; uses: number; maxUses: number; expiresAt: Date; status: InviteStatus };
 export type SupervisorGroup = { groupId: string; name: string; role: Role; branch: string; members: GroupMember[]; invites: GroupInvite[] };
@@ -81,31 +78,41 @@ export async function createLinkInvite(supervisorAccountId: string, groupId: str
   return token;
 }
 
-export type PersonalInviteOutcome = "sent" | "no_learner" | "role_mismatch" | "already_member";
+/**
+ * "cannot_invite" covers both an email without a learner account and a learner of another role or branch, so the
+ * form does not tell a supervisor which emails exist or what role someone has.
+ */
+export type PersonalInviteOutcome = "sent" | "cannot_invite" | "already_member" | "already_invited";
 
 /**
  * Invites an existing learner (by account email) into one of this supervisor's groups: a one-use invite bound to that
- * learner and a `group_invite` inbox message that opens it. The learner must already have the group's role.
+ * learner and a `group_invite` inbox message that opens it. The learner must already have the group's role and branch.
+ * While an open invite for the same learner and group exists, no second one (or message) is made.
  */
 export async function invitePersonally(supervisorAccountId: string, groupId: string, email: string, now: Date): Promise<PersonalInviteOutcome> {
   const group = await ownedGroup(supervisorAccountId, groupId);
-  const learners = await sql()<{ learner_id: string; account_id: string; role: Role; group_id: string | null }[]>`
-    SELECT l.learner_id, a.account_id, l.role, m.group_id
+  const learners = await sql()<{ learner_id: string; account_id: string; role: Role; branch: string; group_id: string | null }[]>`
+    SELECT l.learner_id, a.account_id, l.role, l.branch, m.group_id
     FROM accounts a JOIN learners l ON l.learner_id = a.learner_id LEFT JOIN group_members m ON m.learner_id = l.learner_id
     WHERE a.email = ${email} AND a.kind = 'learner'`;
-  if (learners.length === 0) return "no_learner";
+  if (learners.length === 0) return "cannot_invite";
   const learner = learners[0];
-  if (learner.role !== group.role) return "role_mismatch";
+  if (learner.role !== group.role || learner.branch !== group.branch) return "cannot_invite";
   if (learner.group_id === groupId) return "already_member";
-  await sql().begin(async (tx) => {
+  return sql().begin(async (tx): Promise<PersonalInviteOutcome> => {
+    // Serialises two sends for the same learner and group, so the open-invite check below cannot race.
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${`invite:${groupId}:${learner.learner_id}`}))`;
+    const open = await tx`
+      SELECT 1 FROM invites WHERE group_id = ${groupId} AND for_learner_id = ${learner.learner_id} AND uses < max_uses AND expires_at > ${now}`;
+    if (open.length > 0) return "already_invited";
     const [invite] = await tx<{ invite_id: string }[]>`
       INSERT INTO invites (group_id, role, branch, max_uses, expires_at, for_learner_id)
       VALUES (${groupId}, ${group.role}, ${group.branch}, 1, ${inviteExpiry(now, INVITE_MAX_DAYS)}, ${learner.learner_id}) RETURNING invite_id`;
     await tx`
       INSERT INTO notifications (recipient_account_id, kind, payload)
       VALUES (${learner.account_id}, 'group_invite', ${tx.json({ invite_id: invite.invite_id, group_id: groupId })})`;
+    return "sent";
   });
-  return "sent";
 }
 
 type InviteRow = { invite_id: string; group_id: string; group_name: string; role: Role; branch: string; uses: number; max_uses: number; expires_at: Date; display_name: string; display_name_ar: string | null };
@@ -143,17 +150,21 @@ export async function findPersonalInvite(inviteId: string, learnerId: string, no
 /** An invite row locked for this transaction; concurrent uses of the same invite wait here and then see the new count. */
 export type LockedInvite = { inviteId: string; groupId: string; role: Role; branch: string; status: InviteStatus };
 
-export async function lockLinkInvite(tx: Tx, token: string, now: Date): Promise<LockedInvite | null> {
-  const rows = await tx<{ invite_id: string; group_id: string; role: Role; branch: string; uses: number; max_uses: number; expires_at: Date }[]>`
-    SELECT invite_id, group_id, role, branch, uses, max_uses, expires_at FROM invites
-    WHERE token_hash = ${inviteTokenHash(token)} AND for_learner_id IS NULL FOR UPDATE`;
-  if (rows.length === 0) return null;
-  const r = rows[0];
+type LockedRow = { invite_id: string; group_id: string; role: Role; branch: string; uses: number; max_uses: number; expires_at: Date };
+
+function toLocked(r: LockedRow, now: Date): LockedInvite {
   return { inviteId: r.invite_id, groupId: r.group_id, role: r.role, branch: r.branch, status: inviteStatus({ uses: r.uses, maxUses: r.max_uses, expiresAt: r.expires_at }, now) };
 }
 
+export async function lockLinkInvite(tx: Tx, token: string, now: Date): Promise<LockedInvite | null> {
+  const rows = await tx<LockedRow[]>`
+    SELECT invite_id, group_id, role, branch, uses, max_uses, expires_at FROM invites
+    WHERE token_hash = ${inviteTokenHash(token)} AND for_learner_id IS NULL FOR UPDATE`;
+  return rows.length === 0 ? null : toLocked(rows[0], now);
+}
+
 /** Counts one use of a locked, open invite and puts the learner in its group (moving them out of any other). */
-export async function useInvite(tx: Tx, invite: LockedInvite, learnerId: string): Promise<void> {
+export async function consumeInvite(tx: Tx, invite: LockedInvite, learnerId: string): Promise<void> {
   if (invite.status !== "open") throw new Error(`Invite ${invite.inviteId} is ${invite.status}; it cannot be used`);
   await tx`UPDATE invites SET uses = uses + 1 WHERE invite_id = ${invite.inviteId}`;
   await tx`
@@ -166,14 +177,13 @@ export type AcceptOutcome = "joined" | "closed" | "not_found";
 /** The learner accepts a personal invite made for them; "closed" when it expired or was already used. */
 export async function acceptPersonalInvite(inviteId: string, learnerId: string, now: Date): Promise<AcceptOutcome> {
   return sql().begin(async (tx) => {
-    const rows = await tx<{ invite_id: string; group_id: string; role: Role; branch: string; uses: number; max_uses: number; expires_at: Date }[]>`
+    const rows = await tx<LockedRow[]>`
       SELECT invite_id, group_id, role, branch, uses, max_uses, expires_at FROM invites
       WHERE invite_id = ${inviteId} AND for_learner_id = ${learnerId} FOR UPDATE`;
     if (rows.length === 0) return "not_found";
-    const r = rows[0];
-    const invite: LockedInvite = { inviteId: r.invite_id, groupId: r.group_id, role: r.role, branch: r.branch, status: inviteStatus({ uses: r.uses, maxUses: r.max_uses, expiresAt: r.expires_at }, now) };
+    const invite = toLocked(rows[0], now);
     if (invite.status !== "open") return "closed";
-    await useInvite(tx, invite, learnerId);
+    await consumeInvite(tx, invite, learnerId);
     return "joined";
   });
 }

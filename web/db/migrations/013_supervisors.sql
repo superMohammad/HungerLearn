@@ -1,7 +1,14 @@
 -- Supervisor accounts, their groups and invites (plan docs/plans/2026-11-30-supervisor-accounts.md). Additive and
 -- re-runnable. A supervisor account has no learner profile; its name lives on the account, like the admin's.
-ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_kind_check;
-ALTER TABLE accounts ADD CONSTRAINT accounts_kind_check CHECK (kind IN ('admin', 'learner', 'supervisor'));
+-- Widen only when 'supervisor' is missing, so a re-run never narrows a check a later migration widened.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'accounts_kind_check' AND conrelid = 'accounts'::regclass
+                   AND pg_get_constraintdef(oid) LIKE '%''supervisor''%') THEN
+        ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_kind_check;
+        ALTER TABLE accounts ADD CONSTRAINT accounts_kind_check CHECK (kind IN ('admin', 'learner', 'supervisor'));
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS supervisor_groups (
     group_id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

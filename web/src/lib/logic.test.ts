@@ -452,6 +452,7 @@ SELECT branch, round(100.0 * done / total) AS pct FROM per_branch ORDER BY pct`;
   assert.throws(() => checkReadonlySql("SELECT * FROM x"), /x/, "a name that no WITH defines is still a foreign table");
   // A CTE is not in scope in its own body or in earlier bodies (without RECURSIVE): Postgres reads the real table there.
   assert.throws(() => checkReadonlySql("WITH accounts AS (SELECT * FROM accounts) SELECT email FROM accounts"), /accounts/);
+  assert.throws(() => checkReadonlySql("WITH a AS (TABLE learners) SELECT * FROM a"), /forbidden/, "TABLE x reads a table without FROM");
   assert.throws(() => checkReadonlySql("WITH a AS (SELECT * FROM learners), learners AS (SELECT 1) SELECT * FROM a"), /learners/);
   assert.equal(checkReadonlySql("WITH RECURSIVE r AS (SELECT 1 AS n FROM readiness_v UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r").length > 0, true);
   // Syntax that could hide text from the scanner is refused outright.

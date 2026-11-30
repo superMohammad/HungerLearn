@@ -5,7 +5,7 @@
  * the syntax that could hide text from this scanner (comments, dollar quotes, E'' strings). Quoted identifiers are
  * refused inside the WITH list only (splitWith): answers may quote Arabic column aliases.
  */
-const FORBIDDEN = /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|set|reset|lock|vacuum|analyze|comment|execute|prepare|listen|notify)\b|pg_|;\s*\S|--|\/\*|\$|\bE'/i;
+const FORBIDDEN = /\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|set|reset|lock|vacuum|analyze|comment|execute|prepare|listen|notify|table)\b|pg_|;\s*\S|--|\/\*|\$|\bE'/i;
 const CTE_HEAD = /^\s*([a-z_][a-z0-9_]*)\s*(\([^()]*\))?\s*as\s*(not\s+)?(materialized\s*)?\(/i;
 const TABLE_REF = /\b(?:from|join)\s+([a-z0-9_."]+)/gi;
 

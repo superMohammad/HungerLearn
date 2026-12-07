@@ -34,18 +34,20 @@ arrives, only the procedures that changed go back through the loop.
 
 <a href="docs/media/hungerlearn-demo.mp4"><img src="docs/media/hungerlearn-demo.gif" alt="Hunger Learn in 90 seconds" width="100%"></a>
 
-**[▶ Watch the 90-second walkthrough](docs/media/hungerlearn-demo.mp4)**: real screens of the running app, in Arabic
+**[▶ Watch the 90-second walkthrough](docs/media/hungerlearn-demo.mp4)**: built from screens of the running app, in Arabic
 
 </div>
 
 <br>
 
-| | Measured on the evaluation corpus |
+| | Result |
 |---|:---:|
 | **Rules found** in 12 documents (3 of them scans) | **126 / 126** |
 | **Rules invented** that are not in the document | **0** |
 | **v1 → v2 changes sorted correctly** (kept, changed, added, removed) | **33 / 33** |
-| **Training kept** when one rule of 11 changes in a new version | **10 / 11 procedures** |
+| **Training kept** in an example update where one rule of 11 changed | **10 / 11 procedures** |
+
+<sub>Measured with <code>docproc eval --real</code> on the dev split of the synthetic SOP corpus (Gemma 4, 26 Nov 2026). The update example is the courier pickup procedure, upload 2.</sub>
 
 ---
 
@@ -87,7 +89,7 @@ came from. Items the checks could not confirm are flagged and shown first.
 </tr>
 <tr>
 <td align="center"><b>Courier · phone</b><br>short video + one timed decision</td>
-<td align="center"><b>Operations · laptop</b>: spot the mistake in a scenario<br><b>Partner · tablet</b>: quick practice before the exam</td>
+<td align="center"><b>Operations · laptop</b>: spot the mistake in a scenario<br><b>Partner · tablet</b>: practice, then the checklist</td>
 </tr>
 </table>
 
@@ -173,7 +175,7 @@ Check everything (lint, types, tests and `next build`) with `node scripts/check.
 | [`web/`](web) | The Next.js app, its migrations and end-to-end tests |
 | [`-/docproc/`](-/docproc) | Document understanding and v1 → v2 comparison ([details](-/docproc/README.md)) |
 | [`media/`](media) | `hlmedia`, the lesson video builder |
-| [`data/synthetic_sops/`](data/synthetic_sops) | 15 synthetic SOPs (Arabic and English, PDF, Word, text, scans) with gold labels ([details](data/synthetic_sops/README.md)) |
+| [`data/synthetic_sops/`](data/synthetic_sops) | Synthetic SOPs (Arabic and English, PDF, Word, text, scans, plus long v3 versions) with gold labels ([details](data/synthetic_sops/README.md)) |
 | [`docs/`](docs) | Design identity, feature map, plans, and the images in this README |
 | [`scripts/`](scripts) | Checks, git hooks and team setup, plain Node with no dependencies |
 | [`hunger-learn-training-generator-prompt.md`](hunger-learn-training-generator-prompt.md) | The system prompt that writes the training |
